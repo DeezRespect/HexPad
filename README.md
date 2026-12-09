@@ -32,6 +32,8 @@ Go to **[Releases](https://github.com/DeezRespect/hexpad/releases/latest)** and 
 
 > HexPad asks for **administrator** permission when it opens: TFT runs as admin, and Windows won't let a regular program send it input.
 >
+> **Windows 11 "Smart App Control" blocked it?** Signed releases are on the way (see the [code signing policy](CODE_SIGNING_POLICY.md)). Until then, Smart App Control has no "run anyway" option: you'd need to turn it off in *Windows Security → App & browser control*.
+>
 > **"Windows protected your PC"?** The app isn't code-signed yet (certificates cost money). Click **More info → Run anyway**. The source code is right here, and every release is built by GitHub Actions from this repo, with SHA-256 checksums attached.
 
 ## Quick start

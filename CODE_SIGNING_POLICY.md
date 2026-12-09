@@ -1,0 +1,34 @@
+# Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+> Status: HexPad has applied to the SignPath Foundation open-source program. Until the application is approved,
+> releases are not signed.
+
+## What is signed
+
+Only the official Windows release artifacts of HexPad:
+
+- `HexPad.exe` (inside the installer and the portable zip)
+- `HexPad-Setup-X.Y.Z.exe` (installer)
+
+They are built by GitHub Actions ([`.github/workflows/release.yml`](.github/workflows/release.yml)) from the public
+source code in this repository, from a tagged commit (`vX.Y.Z`). Nothing built on a personal computer is ever signed.
+Third-party libraries bundled in the package (Python, pygame-ce, Pillow, pywebview, pystray) keep their own
+authors and licenses and are not represented as HexPad code.
+
+## Team roles
+
+| Role | Members |
+|---|---|
+| Authors (write code) | [DeezRespect](https://github.com/DeezRespect) and contributors through reviewed pull requests |
+| Reviewers (review and merge pull requests) | [DeezRespect](https://github.com/DeezRespect) |
+| Approvers (approve each signing request) | [DeezRespect](https://github.com/DeezRespect) |
+
+Every signing request is approved manually. All team members use multi-factor authentication on GitHub and SignPath.
+
+## Privacy
+
+This program will not transfer any information to other networked systems unless specifically requested by the user.
+HexPad has no telemetry and no accounts. It only opens a web page (GitHub or Ko-fi) when you click those links.
+Settings and logs stay on your computer, in `%APPDATA%\HexPad`.

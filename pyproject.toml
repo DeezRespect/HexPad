@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hexpad"
+version = "1.0.0"
+description = "Play Teamfight Tactics on PC with a controller"
+readme = "README.md"
+license = { text = "GPL-3.0-or-later" }
+authors = [{ name = "DeezRespect" }]
+requires-python = ">=3.11"
+dependencies = ["pygame-ce>=2.4", "pillow>=10.1", "pywebview>=5.3", "pystray>=0.19"]
+
+[project.optional-dependencies]
+dev = ["pytest", "pyinstaller"]
+
+[project.scripts]
+hexpad = "hexpad.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/DeezRespect/hexpad"
+
+[tool.setuptools]
+packages = ["hexpad"]
+
+[tool.setuptools.package-data]
+hexpad = ["defaults/*.toml", "assets/*", "ui/*", "ui/img/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 135
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E741"]

@@ -1,0 +1,85 @@
+# ============================================================
+#  HexPad · configuración
+#  Botones (nombres estilo Xbox; en PlayStation: A=✕ B=○ X=□ Y=△,
+#  LB=L1 RB=R1 LT=L2 RT=R2 BACK=Share/Create START=Options)
+#  A B X Y LB RB LT RT BACK START GUIDE L3 R3
+#  DPAD_UP DPAD_DOWN DPAD_LEFT DPAD_RIGHT
+# ============================================================
+
+[general]
+tick_rate = 200                 # actualizaciones por segundo
+only_when_focused = true        # solo actúa con TFT en primer plano
+# Cómo encontrar la ventana del juego. Lo más fácil: botón "Detectar ventana" en la app.
+window_processes = []           # nombre del .exe del juego (lo completa "Detectar ventana")
+window_titles = ["Teamfight Tactics", "League of Legends (TM) Client"]   # parte del título
+start_paused = false
+language = "auto"              # auto | es | en
+theme = "hextech"               # hextech | gold | arcane
+close_to_tray = true            # al cerrar la ventana, HexPad sigue en la bandeja (junto al reloj)
+rumble = true                   # vibración al cambiar de zona / llegar a un tope
+snap_radius = 4.0               # si el cursor está más lejos que esto de una casilla, la cruceta primero "engancha"
+
+[cursor]
+deadzone = 0.12                 # zona muerta radial del stick
+outer_deadzone = 0.97
+curve = 2.2                     # >1 = más precisión cerca del centro
+max_speed = 2200                # px/s a 1080p (se escala con la resolución)
+precision_factor = 0.30         # stick derecho = movimiento fino
+mode = "system"                 # system = directo (SetCursorPos, el que acepta TFT) · relative · absolute
+glide_ms = 70                   # duración del deslizamiento entre casillas (0 = instantáneo)
+
+[triggers]
+press = 0.45                    # LT/RT cuentan como apretados desde acá…
+release = 0.30                  # …y como soltados por debajo de esto
+
+[repeat]
+delay_ms = 260                  # mantener la cruceta: espera antes de repetir
+interval_ms = 85
+
+# Teclas de TFT. Verificalas en el juego: Opciones > Teclas.
+# Si cambiaste alguna allá, cambiala acá.
+[keys]
+reroll = "d"
+buy_xp = "f"
+sell = "e"
+place = "w"                     # poner en tablero / devolver al banco
+center_camera = "space"
+next_board = "q"                # ver tablero de otro jugador (comprobá que coincida)
+prev_board = "r"
+menu = "esc"
+
+[modifiers]
+buttons = ["LB"]                # mantené LB para la segunda capa
+
+# Acciones:
+#   mouse:left|right|middle   se mantiene mientras mantenés el botón (sirve para arrastrar)
+#   key:<alias o tecla>       igual, se mantiene
+#   snap:up|down|left|right   salta a la casilla vecina
+#   jump:board|bench|shop|items|players   salta a esa zona (vuelve a la última casilla usada)
+#   pause                     activa/desactiva el joystick
+[bindings]
+"A" = "mouse:left"
+"B" = "mouse:right"
+"X" = "key:reroll"
+"Y" = "key:buy_xp"
+"RB" = "key:sell"
+"LT" = "key:place"
+"RT" = "mouse:left"             # clic alternativo, cómodo para arrastrar con el gatillo
+"START" = "key:menu"
+# "BACK" = "pause"              # descomentá para pausar el joystick con Create/View
+"L3" = "jump:bench"
+"R3" = "key:center_camera"
+
+"DPAD_UP" = "snap:up"
+"DPAD_DOWN" = "snap:down"
+"DPAD_LEFT" = "snap:left"
+"DPAD_RIGHT" = "snap:right"
+
+# Capa LB
+"LB+DPAD_UP" = "jump:board"
+"LB+DPAD_DOWN" = "jump:shop"
+"LB+DPAD_LEFT" = "jump:items"
+"LB+DPAD_RIGHT" = "jump:players"
+"LB+X" = "key:prev_board"
+"LB+Y" = "key:next_board"
+"LB+B" = "key:center_camera"

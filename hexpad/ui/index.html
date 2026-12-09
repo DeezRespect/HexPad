@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HexPad</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <header class="head">
+    <img class="logo" src="img/icon.png" alt="">
+    <div>
+      <h1>HexPad</h1>
+      <p class="sub" data-t="app.subtitle"></p>
+    </div>
+  </header>
+
+  <div id="toast" class="toast"></div>
+
+  <!-- ============ PRINCIPAL ============ -->
+  <section class="view active" data-view="main">
+    <div id="admin" class="card banner hidden">
+      <div class="banner-text" data-t="state.blocked"></div>
+      <button class="btn danger" id="btn-admin" data-t="admin.button"></button>
+    </div>
+
+    <div class="card status">
+      <div class="row"><span class="dot" id="dot-pad"></span><span class="k" data-t="status.pad"></span><span class="v" id="v-pad"></span></div>
+      <div class="row"><span class="dot" id="dot-game"></span><span class="k" data-t="status.game"></span><span class="v" id="v-game"></span>
+        <button class="pill" id="btn-detect" data-t="game.detect"></button></div>
+      <div class="row"><span class="dot" id="dot-state"></span><span class="k" data-t="status.state"></span><span class="v" id="v-state"></span></div>
+    </div>
+
+    <div class="group-label" data-t="section.setup"></div>
+    <div class="tiles">
+      <button class="tile" id="t-cal"><span class="ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></span><span data-t="btn.calibrate"></span></button>
+      <button class="tile" id="t-pad"><span class="ico"><svg viewBox="0 0 24 24"><path d="M7 8h10a4 4 0 014 4.3l-.5 4.2a2.2 2.2 0 01-3.8 1.2L14.9 16H9.1l-1.8 1.7a2.2 2.2 0 01-3.8-1.2L3 12.3A4 4 0 017 8z"/><path d="M7.5 11v3M6 12.5h3"/><circle cx="16" cy="11.5" r=".6"/><circle cx="17.6" cy="13.2" r=".6"/></svg></span><span data-t="btn.padtest"></span></button>
+    </div>
+    <div class="group-label" data-t="section.view"></div>
+    <div class="tiles">
+      <button class="tile" id="t-ov"><span class="ico"><svg viewBox="0 0 24 24"><path d="M7 3.5l4 2.3v4.6l-4 2.3-4-2.3V5.8zM17 3.5l4 2.3v4.6l-4 2.3-4-2.3V5.8zM12 11.6l4 2.3v4.6l-4 2.3-4-2.3v-4.6z"/></svg></span><span id="t-ov-label" data-t="btn.overlay"></span></button>
+      <button class="tile" id="t-ctl"><span class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 9h4M7 12.5h7M7 16h5"/><circle cx="16.5" cy="9" r="1.2"/></svg></span><span data-t="btn.controls"></span></button>
+    </div>
+
+    <div class="card settings">
+      <h2 data-t="settings.title"></h2>
+      <label class="slider"><span data-t="settings.speed"></span><input type="range" data-setting="speed"><b></b></label>
+      <label class="slider"><span data-t="settings.curve"></span><input type="range" data-setting="curve"><b></b></label>
+      <label class="slider"><span data-t="settings.deadzone"></span><input type="range" data-setting="deadzone"><b></b></label>
+      <div class="toggles">
+        <label class="switch"><input type="checkbox" data-setting="rumble"><i></i><span data-t="settings.rumble"></span></label>
+        <label class="switch"><input type="checkbox" data-setting="focus"><i></i><span data-t="settings.focus"></span></label>
+        <label class="switch"><input type="checkbox" data-setting="tray"><i></i><span data-t="settings.tray"></span></label>
+      </div>
+      <div class="seg-row"><span data-t="settings.mouse"></span><div class="seg" id="seg-mouse"></div></div>
+      <div class="seg-row"><span data-t="settings.theme"></span><div class="seg" id="seg-theme"></div></div>
+      <div class="seg-row"><span data-t="settings.lang"></span><div class="seg" id="seg-lang"></div></div>
+      <div class="reset-row"><button class="link reroll" id="btn-reset" data-t="btn.reset"></button></div>
+    </div>
+  </section>
+
+  <!-- ============ CONTROLES ============ -->
+  <section class="view" data-view="controls">
+    <div class="card diagram-card">
+      <div class="card-head">
+        <h2 class="big" data-t="ctl.title"></h2>
+        <div class="seg" id="seg-layer"></div>
+      </div>
+      <svg id="diagram" class="diagram" viewBox="0 0 420 350"></svg>
+      <div class="legend">
+        <span class="lg nav" data-t="legend.nav"></span>
+        <span class="lg game" data-t="legend.game"></span>
+        <span class="lg system" data-t="legend.system"></span>
+      </div>
+      <div class="inherit-note hidden" id="inherit-note" data-t="ctl.inherited"></div>
+      <div class="hint" id="layer-hint"></div>
+    </div>
+    <button class="btn ghost back" data-back data-t="btn.back"></button>
+  </section>
+
+  <!-- ============ PROBAR JOYSTICK ============ -->
+  <section class="view" data-view="padtest">
+    <div class="card diagram-card">
+      <h2 class="big" data-t="pt.title"></h2>
+      <p class="muted" data-t="pt.help"></p>
+      <div class="pad-name" id="pt-name"></div>
+      <svg id="padsvg" class="diagram" viewBox="0 0 420 300"></svg>
+    </div>
+    <button class="btn ghost back" data-back data-t="btn.back"></button>
+  </section>
+
+  <!-- ============ CALIBRAR ============ -->
+  <section class="view" data-view="calibrate">
+    <div class="card cal">
+      <h2 class="big" data-t="cal.title"></h2>
+      <p class="muted" data-t="cal.intro"></p>
+      <div class="progress"><div id="cal-bar"></div></div>
+      <div class="cal-step" id="cal-n"></div>
+      <div class="cal-prompt" id="cal-prompt"></div>
+      <div class="badge hidden" id="cal-opt" data-t="cal.optional"></div>
+      <div class="keys" id="cal-keys"></div>
+    </div>
+    <button class="btn ghost back" data-back data-t="btn.back"></button>
+  </section>
+
+  <footer class="foot">
+    <button class="link" id="btn-folder" data-t="btn.folder"></button>
+    <span class="spacer"></span>
+    <button class="link donate hidden" id="btn-donate" data-t="btn.donate"></button>
+    <button class="link" id="btn-repo"></button>
+  </footer>
+</div>
+
+<div class="modal hidden" id="modal">
+  <div class="card modal-box">
+    <p id="modal-text"></p>
+    <div class="modal-actions">
+      <button class="btn ghost" id="modal-no"></button>
+      <button class="btn primary" id="modal-yes"></button>
+    </div>
+  </div>
+</div>
+
+<script src="diagram.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

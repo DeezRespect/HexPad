@@ -29,6 +29,7 @@ hexpad = ["defaults/*.toml", "assets/*", "ui/*", "ui/img/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 
 [tool.ruff]
 line-length = 135

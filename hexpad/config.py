@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -186,7 +187,24 @@ def update_file(path: Path, section: str, key: str, value) -> None:
         text = path.read_text(encoding="utf-8")
         tmp = path.with_name(path.name + ".tmp")
         tmp.write_text(set_value(text, section, key, value), encoding="utf-8")
-        os.replace(tmp, path)
+        _replace(tmp, path)
+
+
+def _replace(src: Path, dst: Path, tries: int = 25, wait: float = 0.02) -> None:
+    """os.replace con reintentos.
+
+    En Windows falla con PermissionError si otro hilo o proceso tiene `dst` abierto en ese
+    instante (el servicio recargando la config, el antivirus, el indexador). Dura milisegundos,
+    así que se reintenta hasta ~0,5 s antes de rendirse.
+    """
+    for i in range(tries):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if i == tries - 1:
+                raise
+            time.sleep(wait)
 
 
 def set_value(text: str, section: str, key: str, value) -> str:

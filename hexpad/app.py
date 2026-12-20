@@ -73,7 +73,7 @@ def category(a: Action | None, special: bool) -> str:
     """Grupo de color en el dibujo: navegación, juego o sistema."""
     if special or a is None:
         return "system"
-    if a.kind in ("snap", "jump"):
+    if a.kind in ("snap", "jump", "layer"):
         return "nav"
     if a.kind == "key" and a.name in ("menu", "center_camera", "next_board", "prev_board"):
         return "system"
@@ -126,7 +126,7 @@ class Api:
             "settings": {
                 "speed": c.max_speed, "curve": c.curve, "deadzone": c.deadzone,
                 "rumble": cfg.rumble, "focus": cfg.only_when_focused, "mouse_mode": c.mode, "theme": cfg.theme,
-                "tray": cfg.close_to_tray,
+                "tray": cfg.close_to_tray, "drag": cfg.drag_toggle,
             },
             "themes": list(config_mod.THEMES),
             "sliders": {k: {"min": v[2], "max": v[3], "step": v[4]} for k, v in SLIDERS.items()},
@@ -150,7 +150,7 @@ class Api:
         elif self._service.cfg.only_when_focused and not st.game_focused:
             state = "waiting"
         else:
-            state = "active"
+            state = "active" if st.layer == "game" else f"layer_{st.layer}"
         return {
             "running": st.running, "mode": st.mode, "state": state,
             "pad_name": st.pad_name, "family": controller_family(st.pad_name),
@@ -170,8 +170,8 @@ class Api:
         self.close_overlay()
         self._service.send("calibrate")
         from .overlay import Overlay
-        from .winapi import make_backend
-        rect = self._service.status.game_rect or make_backend().screen_rect()
+        from .winapi import screen_rect
+        rect = self._service.status.game_rect or screen_rect()
         self._cal_seen = False
         self._cal_started = time.monotonic()
         self._overlay = Overlay(self._service.layout, rect, "", render_fn=lambda: self._cal_render(rect),
@@ -179,23 +179,29 @@ class Api:
         self._overlay.start()
 
     def _cal_render(self, rect):
-        """Para la superposición: (versión, imagen) del paso actual, o None para cerrarla."""
+        """Para la superposición: (versión, dibujar) del paso actual, o None para cerrarla.
+
+        La versión resume todo lo que se ve; la imagen solo se arma si la superposición
+        llama a dibujar(), o sea, cuando la versión cambió.
+        """
         from .calibrate import target_slot
         from .overlay import render_calibration
         st = self._service.status
         if st.mode != CALIBRATE:
             if self._cal_seen or time.monotonic() - self._cal_started > 3:
                 return None                       # terminó o se canceló: cerrar
-            return "waiting", _blank(rect)        # el servicio todavía está cambiando de modo
+            return "waiting", lambda: _blank(rect)   # el servicio todavía está cambiando de modo
         self._cal_seen = True
-        L = FAMILY_LABELS[controller_family(st.pad_name)]
+        family = controller_family(st.pad_name)
+        version = (st.cal_key, st.cal_points, current(), family)
+        L = FAMILY_LABELS[family]
         texts = {"title": t("cal.title"), "optional": t("cal.optional"), "here": t("cal.here"),
                  "help": t("cal.help_overlay", a=L["A"], b=L["B"], start=L["START"])}
         step = {"key": st.cal_key, "target": target_slot(st.cal_key, self._service.layout),
                 "points": list(st.cal_points), "n": st.cal_progress[0], "total": st.cal_progress[1],
                 "prompt": st.cal_prompt, "optional": st.cal_optional}
-        version = (st.cal_key, st.cal_points, current())
-        return version, render_calibration(self._service.layout, rect.width, rect.height, step, texts)
+        layout = self._service.layout.layer("game") or self._service.layout
+        return version, lambda: render_calibration(layout, rect.width, rect.height, step, texts)
 
     def _cal_input(self, kind: str, x: int, y: int) -> None:
         self._service.send({"click": ("cal_click", x, y), "skip": ("cal_skip", 0, 0)}.get(kind, ("cal_cancel", 0, 0)))
@@ -211,9 +217,10 @@ class Api:
             self.close_overlay()
             return False
         from .overlay import Overlay
-        from .winapi import make_backend
-        rect = self._service.status.game_rect or make_backend().screen_rect()
-        self._overlay = Overlay(self._service.layout, rect, t("overlay.hint"))
+        from .winapi import screen_rect
+        rect = self._service.status.game_rect or screen_rect()
+        layout = self._service.layout
+        self._overlay = Overlay(layout.layer("game") or layout, rect, t("overlay.hint"))
         self._overlay.start()
         return True
 
@@ -229,9 +236,9 @@ class Api:
         else:
             section, key = {"rumble": ("general", "rumble"), "focus": ("general", "only_when_focused"),
                             "mouse_mode": ("cursor", "mode"), "language": ("general", "language"),
-                            "theme": ("general", "theme"), "tray": ("general", "close_to_tray")}[name]
-        text = self._files.config.read_text(encoding="utf-8")
-        self._files.config.write_text(config_mod.set_value(text, section, key, value), encoding="utf-8")
+                            "theme": ("general", "theme"), "tray": ("general", "close_to_tray"),
+                            "drag": ("general", "drag_toggle")}[name]
+        config_mod.update_file(self._files.config, section, key, value)
         if name == "language":
             set_language(value)
         self._reload_now()
@@ -253,9 +260,7 @@ class Api:
         if info is None or not info.process:
             return {"ok": False}
         procs = list(dict.fromkeys([*self._service.cfg.window_processes, info.process]))
-        text = self._files.config.read_text(encoding="utf-8")
-        self._files.config.write_text(config_mod.set_value(text, "general", "window_processes", procs),
-                                      encoding="utf-8")
+        config_mod.update_file(self._files.config, "general", "window_processes", procs)
         log.info("Ventana del juego elegida: %s (%s)", info.process, info.title)
         self._reload_now()
         return {"ok": True, "process": info.process}
@@ -268,6 +273,44 @@ class Api:
             return True
         _single_instance()
         return False
+
+    def diagnostics(self) -> str:
+        """Texto para pegar en un issue: versión, sistema, control, ventana, ajustes y casillas.
+
+        No incluye el log ni los títulos de otras ventanas, que pueden tener datos personales.
+        """
+        import platform
+
+        from .winapi import is_admin
+        st, cfg = self._service.status, self._service.cfg
+        c = cfg.cursor
+        r = st.game_rect
+        game = ("not found" if r is None else
+                f"{r.width}x{r.height} at ({r.left}, {r.top}), {'focused' if st.game_focused else 'background'}")
+        try:
+            layout = self._files.layout.read_text(encoding="utf-8")
+        except OSError as e:
+            layout = f"(couldn't read it: {e})"
+        lines = [
+            "HexPad diagnostics",
+            f"HexPad: {__version__}{' (exe)' if getattr(sys, 'frozen', False) else ' (python)'}",
+            f"Windows: {platform.platform()}",
+            f"Python: {platform.python_version()}",
+            f"Admin: {'yes' if is_admin() else 'no'}",
+            f"Controller: {st.pad_name or 'none'} ({controller_family(st.pad_name)})",
+            f"Game window: {game}",
+            f"Window processes: {', '.join(cfg.window_processes) or '-'}",
+            f"State: mode={st.mode} paused={st.paused} input_blocked={st.input_blocked} error={st.error or '-'}",
+            f"Mouse mode: {c.mode}",
+            f"Settings: speed={c.max_speed:g} curve={c.curve:g} deadzone={c.deadzone:g} rumble={cfg.rumble} "
+            f"focus_only={cfg.only_when_focused} drag_toggle={cfg.drag_toggle} language={current()}",
+            "",
+            "layout.toml:",
+            "```toml",
+            layout.strip(),
+            "```",
+        ]
+        return "\n".join(lines)
 
     def open_folder(self) -> None:
         open_path(self._files.root)
@@ -334,16 +377,52 @@ def _single_instance() -> bool:
     if sys.platform != "win32":
         return True
     import ctypes
-    kernel32 = ctypes.windll.kernel32
+    from ctypes import wintypes
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateMutexW.restype = wintypes.HANDLE
+    kernel32.CreateMutexW.argtypes = (wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR)
     _mutex = kernel32.CreateMutexW(None, False, "Local\\HexPad.SingleInstance")
-    return kernel32.GetLastError() != 183  # ERROR_ALREADY_EXISTS
+    return ctypes.get_last_error() != 183  # ERROR_ALREADY_EXISTS
+
+
+def window_size(work_height: int | None) -> tuple[tuple[int, int], tuple[int, int]]:
+    """Tamaño inicial y mínimo de la ventana, para que entre en pantallas chicas.
+
+    En una portátil 1080p al 150 % el escritorio útil mide unos 690 px lógicos de alto: con el
+    tamaño de siempre (860, mínimo 720) la ventana no entraba. La interfaz tiene scroll interno.
+    """
+    if not work_height:
+        return (520, 860), (480, 720)
+    height = max(420, min(860, work_height - 24))
+    return (520, height), (480, min(720, height))
+
+
+def _work_area_height() -> int | None:
+    """Alto del escritorio útil (sin la barra de tareas) en píxeles lógicos, o None si no se sabe."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.WinDLL("user32")
+        user32.SystemParametersInfoW.argtypes = (wintypes.UINT, wintypes.UINT, ctypes.c_void_p, wintypes.UINT)
+        rc = wintypes.RECT()
+        if not user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(rc), 0):   # SPI_GETWORKAREA
+            return None
+        dpi = user32.GetDpiForSystem() if hasattr(user32, "GetDpiForSystem") else 96
+        return round((rc.bottom - rc.top) * 96 / (dpi or 96))
+    except (AttributeError, OSError):
+        return None
 
 
 def _release_single_instance() -> None:
     global _mutex
     if sys.platform == "win32" and _mutex:
         import ctypes
-        ctypes.windll.kernel32.CloseHandle(_mutex)
+        from ctypes import wintypes
+        kernel32 = ctypes.WinDLL("kernel32")
+        kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        kernel32.CloseHandle(_mutex)
         _mutex = None
 
 
@@ -351,8 +430,11 @@ def _message(text: str, ask: bool = False) -> bool:
     """Cuadro de diálogo nativo (antes de que exista la ventana principal)."""
     if sys.platform == "win32":
         import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.WinDLL("user32")
+        user32.MessageBoxW.argtypes = (wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT)
         flags = 0x04 | 0x30 if ask else 0x40       # MB_YESNO|MB_ICONWARNING  /  MB_ICONINFORMATION
-        return ctypes.windll.user32.MessageBoxW(None, text, "HexPad", flags) == 6
+        return user32.MessageBoxW(None, text, "HexPad", flags) == 6
     print(text)
     return False
 
@@ -406,8 +488,9 @@ def run_app(files: UserFiles | None = None, service_factory=Service) -> int:
 
     import webview
     api = Api(files, service)
+    (width, height), min_size = window_size(_work_area_height())
     window = webview.create_window(
-        "HexPad", url=str(UI_DIR / "index.html"), js_api=api, width=520, height=860, min_size=(480, 720),
+        "HexPad", url=str(UI_DIR / "index.html"), js_api=api, width=width, height=height, min_size=min_size,
         background_color="#0B1220", text_select=False)
     api._window = window
     api._start_tray()

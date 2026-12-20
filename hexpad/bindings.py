@@ -9,7 +9,7 @@ BUTTONS: tuple[str, ...] = (
 )
 _ORDER = {b: i for i, b in enumerate(BUTTONS)}
 
-ACTION_KINDS = ("mouse", "key", "snap", "jump", "pause")
+ACTION_KINDS = ("mouse", "key", "snap", "jump", "pause", "layer")
 MOUSE_BUTTONS = ("left", "right", "middle")
 DIRECTIONS = ("up", "down", "left", "right")
 
@@ -37,6 +37,7 @@ class Action:
 class Event:
     type: str  # "press" | "repeat" | "release"
     action: Action
+    button: str = ""   # botón físico que lo generó (p. ej. "RT")
 
 
 @dataclass
@@ -60,7 +61,7 @@ class BindingResolver:
         for b in sorted(self._prev - pressed, key=_ORDER.get):
             st = self._active.pop(b, None)
             if st and st.action.holdable:
-                events.append(Event("release", st.action))
+                events.append(Event("release", st.action, b))
 
         for b in sorted(pressed - self._prev, key=_ORDER.get):
             if b in self.modifiers:
@@ -75,17 +76,17 @@ class BindingResolver:
                 continue
             nxt = now + self.repeat_delay if action.repeats else None
             self._active[b] = _Active(action, nxt)
-            events.append(Event("press", action))
+            events.append(Event("press", action, b))
 
-        for st in self._active.values():
+        for b, st in self._active.items():
             if st.next_repeat is not None and now >= st.next_repeat:
-                events.append(Event("repeat", st.action))
+                events.append(Event("repeat", st.action, b))
                 st.next_repeat = now + self.repeat_interval
 
         self._prev = pressed
         return events
 
     def release_all(self) -> list[Event]:
-        events = [Event("release", st.action) for st in self._active.values() if st.action.holdable]
+        events = [Event("release", st.action, b) for b, st in self._active.items() if st.action.holdable]
         self._active.clear()
         return events

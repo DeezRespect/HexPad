@@ -22,8 +22,8 @@ count = 5
 
 # Retratos de los jugadores (columna derecha, cliente 18.6+).
 [players]
-first = [97.6, 18.8]
-last = [97.6, 69.8]
+first = [98.0, 18.4]
+last = [97.6, 70.3]
 count = 8
 
 # Barra lateral izquierda de objetos (cliente 18.6+): 10 casillas en columna.
@@ -31,3 +31,32 @@ count = 8
 first = [1.5, 26.3]
 last = [1.5, 71.3]
 count = 10
+
+# Botones a la izquierda de la tienda (se navegan con el resto del juego).
+[shop_buttons]
+buy_xp = [19.4, 89.1]
+reroll = [19.4, 96.2]
+
+# Capa de menú (L1 + Options para abrirla y cerrarla). El botón principal está siempre
+# abajo a la derecha: Play, Start y Play again. Dentro de la capa, △/Y acepta la partida
+# y □/X cancela la búsqueda (la ✕ a la izquierda del contador).
+[menu]
+play = [89.1, 91.0]
+normal = [41.6, 33.6]
+ranked = [58.4, 33.6]
+double_up = [41.6, 69.3]
+tockers_trials = [58.4, 69.3]
+accept = [50.0, 65.1]
+cancel = [77.4, 90.6]
+back = [3.6, 2.7]
+
+# Capa de mejoras (L1 + ✕/A para abrirla y cerrarla): 3 cartas, sus rerolls y el botón
+# de esconder las mejoras para ver el tablero.
+[augments]
+card1 = [27.7, 50.0]
+card2 = [50.0, 50.0]
+card3 = [72.4, 50.0]
+reroll1 = [27.7, 81.3]
+reroll2 = [50.0, 81.3]
+reroll3 = [72.4, 81.3]
+hide = [50.0, 92.1]

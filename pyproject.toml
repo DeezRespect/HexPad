@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hexpad"
-version = "1.0.0"
+version = "1.1.0"
 description = "Play Teamfight Tactics on PC with a controller"
 readme = "README.md"
 license = { text = "GPL-3.0-or-later" }
@@ -25,7 +25,7 @@ Homepage = "https://github.com/DeezRespect/hexpad"
 packages = ["hexpad"]
 
 [tool.setuptools.package-data]
-hexpad = ["defaults/*.toml", "assets/*", "ui/*", "ui/img/*"]
+hexpad = ["defaults/*.toml", "assets/*", "ui/*", "ui/img/*", "ui/fonts/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

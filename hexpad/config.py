@@ -1,6 +1,8 @@
 """Carga y validación de config.toml con mensajes de error claros."""
 from __future__ import annotations
 
+import os
+import threading
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -8,7 +10,7 @@ from pathlib import Path
 from .bindings import ACTION_KINDS, BUTTONS, DIRECTIONS, MOUSE_BUTTONS, Action
 from .cursor import CursorSettings
 from .keys import KEY_NAMES
-from .layout import ZONES
+from .layout import LAYERS, ZONES
 from .window_match import WindowMatch
 
 THEMES = ("hextech", "gold", "arcane")
@@ -29,6 +31,7 @@ class Config:
     language: str = "auto"
     theme: str = "hextech"
     close_to_tray: bool = True
+    drag_toggle: bool = False           # el gatillo derecho agarra con un toque y suelta con otro
     trigger_press: float = 0.45
     trigger_release: float = 0.30
     repeat_delay: float = 0.26
@@ -55,6 +58,8 @@ def parse_action(text: str, keys: dict[str, str], where: str) -> Action:
         raise ConfigError(f"{where}: dirección inválida '{arg}' ({', '.join(DIRECTIONS)})")
     if kind == "jump" and arg not in ZONES:
         raise ConfigError(f"{where}: zona inválida '{arg}' ({', '.join(ZONES)})")
+    if kind == "layer" and arg not in LAYERS[1:]:
+        raise ConfigError(f"{where}: capa inválida '{arg}' ({', '.join(LAYERS[1:])})")
     if kind == "key":
         real = keys.get(arg, arg)
         if real not in KEY_NAMES:
@@ -132,6 +137,7 @@ def from_dict(d: dict) -> Config:
         rumble=bool(g.get("rumble", True)),
         language=str(g.get("language", "auto")).lower(),
         close_to_tray=bool(g.get("close_to_tray", True)),
+        drag_toggle=bool(g.get("drag_toggle", False)),
         theme=str(g.get("theme", "hextech")).lower() if str(g.get("theme", "hextech")).lower() in THEMES else "hextech",
         trigger_press=trig_p,
         trigger_release=trig_r,
@@ -144,12 +150,43 @@ def from_dict(d: dict) -> Config:
     )
 
 
+# Combos de las capas para configuraciones de versiones viejas, que no los tienen.
+LAYER_DEFAULTS = {"LB+START": Action("layer", "menu"), "LB+A": Action("layer", "augments")}
+
+
+def add_missing_layer_bindings(cfg: Config) -> None:
+    """Si la configuración no abre ninguna capa, suma los combos de fábrica que estén libres."""
+    if any(a.kind == "layer" for a in cfg.bindings.values()):
+        return
+    for combo, action in LAYER_DEFAULTS.items():
+        if combo.split("+")[0] in cfg.modifiers and combo not in cfg.bindings:
+            cfg.bindings[combo] = action
+
+
 def load(path: Path) -> Config:
     try:
         with open(path, "rb") as f:
-            return from_dict(tomllib.load(f))
+            cfg = from_dict(tomllib.load(f))
     except tomllib.TOMLDecodeError as e:
         raise ConfigError(f"{path.name}: error de sintaxis TOML: {e}") from e
+    add_missing_layer_bindings(cfg)
+    return cfg
+
+
+_write_lock = threading.Lock()
+
+
+def update_file(path: Path, section: str, key: str, value) -> None:
+    """Cambia una clave del archivo de configuración.
+
+    Con lock (la interfaz y el servicio escriben desde hilos distintos) y de forma atómica:
+    se escribe un archivo temporal y se reemplaza, así un corte nunca deja el archivo a medias.
+    """
+    with _write_lock:
+        text = path.read_text(encoding="utf-8")
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(set_value(text, section, key, value), encoding="utf-8")
+        os.replace(tmp, path)
 
 
 def set_value(text: str, section: str, key: str, value) -> str:
@@ -206,10 +243,21 @@ def set_value(text: str, section: str, key: str, value) -> str:
 
 
 def _comment_pos(s: str) -> int | None:
-    in_str = False
+    """Dónde empieza el comentario (#) fuera de strings "..." (con \\ y \\" ) y '...'."""
+    quote, escaped = None, False
     for i, ch in enumerate(s):
-        if ch == '"':
-            in_str = not in_str
-        elif ch == "#" and not in_str:
+        if quote == '"':
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                quote = None
+        elif quote == "'":
+            if ch == "'":
+                quote = None
+        elif ch in "\"'":
+            quote = ch
+        elif ch == "#":
             return i
     return None

@@ -7,6 +7,7 @@ o desde la app.
 """
 from __future__ import annotations
 
+import functools
 import logging
 import sys
 import threading
@@ -20,9 +21,11 @@ from .layout import Layout
 log = logging.getLogger(__name__)
 
 COLORS = {"board": (10, 200, 185), "bench": (240, 196, 25), "shop": (124, 255, 79), "items": (255, 91, 209),
-          "players": (255, 138, 61)}
+          "players": (255, 138, 61), "shop_buttons": (124, 255, 79), "menu": (10, 200, 185),
+          "augments": (200, 155, 60)}
 
 
+@functools.lru_cache(maxsize=32)
 def _font(px: int, bold: bool = True, symbols: bool = False):
     if sys.platform == "win32":
         names = ["seguisym.ttf", "segoeui.ttf"] if symbols else (["segoeuib.ttf", "seguisb.ttf"] if bold else ["segoeui.ttf"])
@@ -36,8 +39,11 @@ def _font(px: int, bold: bool = True, symbols: bool = False):
     return ImageFont.load_default(size=px)
 
 
-def render_overlay(layout: Layout, width: int, height: int, hint: str) -> Image.Image:
-    """Imagen RGBA del tamaño del juego con cada casilla marcada (sin premultiplicar)."""
+def render_overlay(layout: Layout, width: int, height: int, hint: str, hint_top: float = 14) -> Image.Image:
+    """Imagen RGBA del tamaño del juego con cada casilla marcada (sin premultiplicar).
+
+    hint_top: altura del cartel en px a 1080p (más abajo para no tapar el temporizador del juego).
+    """
     img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     u = height / 1080                     # unidad: 1 px a 1080p
@@ -57,10 +63,25 @@ def render_overlay(layout: Layout, width: int, height: int, hint: str) -> Image.
     hint_font = _font(round(16 * u))
     tw = d.textlength(hint, font=hint_font)
     bw, bh = tw + 44 * u, 38 * u
-    bx, by = (width - bw) / 2, 14 * u
+    bx, by = (width - bw) / 2, hint_top * u
     d.rounded_rectangle((bx, by, bx + bw, by + bh), radius=bh / 2, fill=(11, 18, 32, 225),
                         outline=(200, 170, 110, 255), width=max(1, round(1.5 * u)))
     d.text((width / 2, by + bh / 2), hint, font=hint_font, fill=(230, 232, 238, 255), anchor="mm")
+    return img
+
+
+def render_hint(width: int, height: int, text: str, top: float = 70) -> Image.Image:
+    """Solo el cartel de una capa abierta, sin casillas. top: altura en px a 1080p."""
+    img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    u = height / 1080
+    font = _font(round(17 * u), symbols=True)      # la negrita de Windows no tiene ✕ ni △
+    tw = d.textlength(text, font=font)
+    bw, bh = tw + 48 * u, 40 * u
+    bx, by = (width - bw) / 2, top * u
+    d.rounded_rectangle((bx, by, bx + bw, by + bh), radius=bh / 2, fill=(11, 18, 32, 230),
+                        outline=(200, 170, 110, 255), width=max(1, round(1.5 * u)))
+    d.text((width / 2, by + bh / 2), text, font=font, fill=(236, 238, 244, 255), anchor="mm")
     return img
 
 
@@ -142,23 +163,42 @@ def premultiplied_bgra(img: Image.Image) -> bytes:
     return Image.merge("RGBA", (b, g, r, a)).tobytes()
 
 
+_CLOSE = object()   # render_fn pidió cerrar la superposición
+
+
 class Overlay(threading.Thread):
     """Ventana transparente y siempre arriba. Corre en su propio hilo.
 
     Modo normal: muestra las casillas y deja pasar los clics al juego.
-    Modo interactivo (calibración): pasa render_fn() -> (versión, imagen) y on_input(tipo, x, y);
-    recibe los clics (izquierdo = marcar, derecho = saltear/volver, Esc = cancelar) y se redibuja
-    cuando cambia la versión. Se cierra sola si render_fn devuelve None.
+    Con render_fn() -> (versión, dibujar) se redibuja sola cuando cambia la versión: dibujar()
+    arma la imagen y solo se llama si la versión cambió, así no se genera una imagen de pantalla
+    completa en cada ciclo. Se cierra sola si render_fn devuelve None.
+    Modo interactivo (calibración): además pasa on_input(tipo, x, y) y recibe los clics
+    (izquierdo = marcar, derecho = saltear/volver, Esc = cancelar). Sin on_input, los clics
+    pasan al juego (la pista de las capas).
     """
 
     def __init__(self, layout: Layout, rect: Rect, hint: str, render_fn=None, on_input=None):
         super().__init__(name="hexpad-overlay", daemon=True)
         self.layout, self.rect, self.hint = layout, rect, hint
         self.render_fn, self.on_input = render_fn, on_input
-        self.interactive = render_fn is not None
+        self.dynamic = render_fn is not None
+        self.interactive = self.dynamic and on_input is not None
         self._hwnd = None
         self._version = None
         self._closed = threading.Event()
+
+    def _next_frame(self):
+        """Con render_fn: la imagen nueva, None si nada cambió, o _CLOSE para cerrar."""
+        res = self.render_fn()
+        if res is None:
+            return _CLOSE
+        version, draw = res
+        if version == self._version:
+            return None
+        image = draw()
+        self._version = version
+        return image
 
     def close(self) -> None:
         self._closed.set()
@@ -179,7 +219,8 @@ class Overlay(threading.Thread):
         import ctypes
         from ctypes import wintypes
 
-        user32, gdi32, kernel32 = ctypes.windll.user32, ctypes.windll.gdi32, ctypes.windll.kernel32
+        # Instancias propias: los tipos de abajo no tocan los de ctypes.windll, que comparten pywebview y pystray.
+        user32, gdi32, kernel32 = ctypes.WinDLL("user32"), ctypes.WinDLL("gdi32"), ctypes.WinDLL("kernel32")
         LRESULT = ctypes.c_ssize_t
         WNDPROC = ctypes.WINFUNCTYPE(LRESULT, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
         user32.DefWindowProcW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
@@ -205,6 +246,20 @@ class Overlay(threading.Thread):
         user32.SetTimer.argtypes = (wintypes.HWND, ctypes.c_size_t, wintypes.UINT, ctypes.c_void_p)
         user32.ShowWindow.argtypes = (wintypes.HWND, ctypes.c_int)
         user32.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+        # Handles y punteros miden 64 bits en Windows x64: sin estos tipos, ctypes los trata como int de 32.
+        kernel32.GetModuleHandleW.restype = wintypes.HMODULE
+        kernel32.GetModuleHandleW.argtypes = (wintypes.LPCWSTR,)
+        user32.UnregisterClassW.argtypes = (wintypes.LPCWSTR, wintypes.HINSTANCE)
+        user32.GetDC.argtypes = (wintypes.HWND,)
+        gdi32.CreateCompatibleDC.argtypes = (wintypes.HDC,)
+        user32.IsWindow.argtypes = (wintypes.HWND,)
+        user32.GetMessageW.argtypes = (ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT)
+        user32.TranslateMessage.argtypes = (ctypes.POINTER(wintypes.MSG),)
+        user32.DispatchMessageW.argtypes = (ctypes.POINTER(wintypes.MSG),)
+        user32.DispatchMessageW.restype = LRESULT
+        user32.GetAsyncKeyState.argtypes = (ctypes.c_int,)
+        user32.GetAsyncKeyState.restype = ctypes.c_short
+        user32.PostQuitMessage.argtypes = (ctypes.c_int,)
 
         WM_DESTROY, WM_CLOSE, WM_TIMER = 0x0002, 0x0010, 0x0113
         WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_SETCURSOR = 0x0201, 0x0204, 0x0020
@@ -231,7 +286,7 @@ class Overlay(threading.Thread):
                     else:
                         user32.DestroyWindow(hwnd)
                 esc_was_down[0] = esc
-                if self.interactive and not self._closed.is_set():
+                if self.dynamic and not self._closed.is_set():
                     redraw(hwnd)
                 return 0
             if self.interactive and msg == WM_SETCURSOR:
@@ -254,6 +309,8 @@ class Overlay(threading.Thread):
                         ("hIcon", wintypes.HICON), ("hCursor", wintypes.HANDLE), ("hbrBackground", wintypes.HBRUSH),
                         ("lpszMenuName", wintypes.LPCWSTR), ("lpszClassName", wintypes.LPCWSTR), ("hIconSm", wintypes.HICON)]
 
+        user32.RegisterClassExW.argtypes = (ctypes.POINTER(WNDCLASSEXW),)
+        user32.RegisterClassExW.restype = wintypes.ATOM
         hinst = kernel32.GetModuleHandleW(None)
         cls_name = f"HexPadOverlay{id(self)}"
         wc = WNDCLASSEXW(ctypes.sizeof(WNDCLASSEXW), 0, wndproc, 0, 0, hinst, None, None, None, None, cls_name, None)
@@ -268,18 +325,9 @@ class Overlay(threading.Thread):
         hwnd = user32.CreateWindowExW(ex, cls_name, "HexPad overlay", WS_POPUP, r.left, r.top, r.width, r.height,
                                       None, None, hinst, None)
         if not hwnd:
+            user32.UnregisterClassW(cls_name, hinst)
             raise OSError("CreateWindowExW falló")
         self._hwnd = hwnd
-
-        if self.interactive:
-            first = self.render_fn()
-            if first is None:
-                user32.DestroyWindow(hwnd)
-                return
-            self._version, img = first
-        else:
-            img = render_overlay(self.layout, r.width, r.height, self.hint)
-        data = premultiplied_bgra(img)
 
         class BITMAPINFOHEADER(ctypes.Structure):
             _fields_ = [("biSize", wintypes.DWORD), ("biWidth", wintypes.LONG), ("biHeight", wintypes.LONG),
@@ -291,42 +339,62 @@ class Overlay(threading.Thread):
             _fields_ = [("BlendOp", ctypes.c_ubyte), ("BlendFlags", ctypes.c_ubyte),
                         ("SourceConstantAlpha", ctypes.c_ubyte), ("AlphaFormat", ctypes.c_ubyte)]
 
-        screen_dc = user32.GetDC(None)
-        mem_dc = gdi32.CreateCompatibleDC(screen_dc)
-        bmi = BITMAPINFOHEADER(ctypes.sizeof(BITMAPINFOHEADER), r.width, -r.height, 1, 32, 0, 0, 0, 0, 0, 0)
-        bits = ctypes.c_void_p()
-        hbmp = gdi32.CreateDIBSection(mem_dc, ctypes.byref(bmi), 0, ctypes.byref(bits), None, 0)
-        ctypes.memmove(bits, data, len(data))
-        old = gdi32.SelectObject(mem_dc, hbmp)
-        size, src, dst = wintypes.SIZE(r.width, r.height), wintypes.POINT(0, 0), wintypes.POINT(r.left, r.top)
-        blend = BLENDFUNCTION(0, 0, 255, 1)  # AC_SRC_OVER, alfa por píxel
-        user32.UpdateLayeredWindow(hwnd, screen_dc, ctypes.byref(dst), ctypes.byref(size), mem_dc,
-                                   ctypes.byref(src), 0, ctypes.byref(blend), 2)  # ULW_ALPHA
-        def redraw(h):
-            res = self.render_fn()
-            if res is None:
-                user32.DestroyWindow(h)
-                return
-            version, image = res
-            if version == self._version:
-                return
-            self._version = version
-            buf = premultiplied_bgra(image)
-            ctypes.memmove(bits, buf, len(buf))
-            user32.UpdateLayeredWindow(h, screen_dc, ctypes.byref(dst), ctypes.byref(size), mem_dc,
-                                       ctypes.byref(src), 0, ctypes.byref(blend), 2)
+        # Todo lo que se crea a partir de acá se libera en el finally, aunque algo falle a mitad de camino.
+        screen_dc = mem_dc = hbmp = old = None
+        try:
+            if self.dynamic:
+                img = self._next_frame()
+                if img is _CLOSE or img is None:
+                    return
+            else:
+                img = render_overlay(self.layout, r.width, r.height, self.hint)
+            data = premultiplied_bgra(img)
 
-        user32.ShowWindow(hwnd, 4)  # SW_SHOWNOACTIVATE
-        user32.SetTimer(hwnd, 1, 50, None)
+            screen_dc = user32.GetDC(None)
+            mem_dc = gdi32.CreateCompatibleDC(screen_dc) if screen_dc else None
+            if not mem_dc:
+                raise OSError("No se pudo crear el contexto de dibujo")
+            bmi = BITMAPINFOHEADER(ctypes.sizeof(BITMAPINFOHEADER), r.width, -r.height, 1, 32, 0, 0, 0, 0, 0, 0)
+            bits = ctypes.c_void_p()
+            hbmp = gdi32.CreateDIBSection(mem_dc, ctypes.byref(bmi), 0, ctypes.byref(bits), None, 0)
+            if not hbmp or not bits:
+                raise OSError("No se pudo crear la imagen de la superposición")
+            ctypes.memmove(bits, data, len(data))
+            old = gdi32.SelectObject(mem_dc, hbmp)
+            size, src, dst = wintypes.SIZE(r.width, r.height), wintypes.POINT(0, 0), wintypes.POINT(r.left, r.top)
+            blend = BLENDFUNCTION(0, 0, 255, 1)  # AC_SRC_OVER, alfa por píxel
+            user32.UpdateLayeredWindow(hwnd, screen_dc, ctypes.byref(dst), ctypes.byref(size), mem_dc,
+                                       ctypes.byref(src), 0, ctypes.byref(blend), 2)  # ULW_ALPHA
 
-        msg = wintypes.MSG()
-        while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-            user32.TranslateMessage(ctypes.byref(msg))
-            user32.DispatchMessageW(ctypes.byref(msg))
+            def redraw(h):
+                image = self._next_frame()
+                if image is _CLOSE:
+                    user32.DestroyWindow(h)
+                    return
+                if image is None:
+                    return
+                buf = premultiplied_bgra(image)
+                ctypes.memmove(bits, buf, len(buf))
+                user32.UpdateLayeredWindow(h, screen_dc, ctypes.byref(dst), ctypes.byref(size), mem_dc,
+                                           ctypes.byref(src), 0, ctypes.byref(blend), 2)
 
-        gdi32.SelectObject(mem_dc, old)
-        gdi32.DeleteObject(hbmp)
-        gdi32.DeleteDC(mem_dc)
-        user32.ReleaseDC(None, screen_dc)
-        user32.UnregisterClassW(cls_name, hinst)
-        self._hwnd = None
+            user32.ShowWindow(hwnd, 4)  # SW_SHOWNOACTIVATE
+            user32.SetTimer(hwnd, 1, 50, None)
+
+            msg = wintypes.MSG()
+            while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+                user32.TranslateMessage(ctypes.byref(msg))
+                user32.DispatchMessageW(ctypes.byref(msg))
+        finally:
+            if old:
+                gdi32.SelectObject(mem_dc, old)
+            if hbmp:
+                gdi32.DeleteObject(hbmp)
+            if mem_dc:
+                gdi32.DeleteDC(mem_dc)
+            if screen_dc:
+                user32.ReleaseDC(None, screen_dc)
+            if user32.IsWindow(hwnd):
+                user32.DestroyWindow(hwnd)
+            user32.UnregisterClassW(cls_name, hinst)
+            self._hwnd = None

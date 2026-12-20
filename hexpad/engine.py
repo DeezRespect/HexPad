@@ -11,10 +11,27 @@ from .layout import Layout, Slot
 
 log = logging.getLogger(__name__)
 
+DRAG_BUTTON = "RT"   # con drag_toggle, este botón agarra con un toque y suelta con otro
+LAYER_EXIT_BUTTON = "B"                        # dentro de una capa, sale sin hacer clic
+LAYER_HOME = {"menu": "play", "augments": "card2"}
+# Clic en estos puntos: la capa se cierra sola y el cursor vuelve a donde estaba en el juego.
+CLOSES_LAYER = {("menu", "accept"), ("augments", "card1"), ("augments", "card2"), ("augments", "card3")}
+# Clic en un modo: lo siguiente es Start, que está donde Play.
+AFTER_CLICK = {("menu", m): "play" for m in ("normal", "ranked", "double_up", "tockers_trials")}
+# Atajos dentro de una capa: el botón lleva el cursor al punto y hace clic ahí.
+LAYER_SHORTCUTS = {"menu": {"Y": "accept", "X": "cancel"}}
+CLICK = Action("mouse", "left")
+
 
 class Engine:
     def __init__(self, cfg: Config, layout: Layout, pad, backend):
-        self.cfg, self.layout, self.pad, self.backend = cfg, layout, pad, backend
+        self.cfg, self.pad, self.backend = cfg, pad, backend
+        self.full_layout = layout
+        self.layout = layout.layer("game") or layout     # el juego: tablero, banco, tienda...
+        self.layer = "game"                              # o "menu" / "augments" mientras están abiertas
+        self._return_slot: Slot | None = None
+        self._pending_click: Slot | None = None          # atajo: clic cuando el cursor llegue
+        self._stale: set[Action] = set()                 # su "soltar" falló: se reintenta en cada ciclo
         self.bindings = BindingResolver(cfg.bindings, cfg.modifiers, cfg.repeat_delay, cfg.repeat_interval)
         self.cursor = AnalogCursor(backend, cfg.cursor)
         self.mode_changed: str | None = None
@@ -27,6 +44,7 @@ class Engine:
         self._rect_checked = -1.0
         self._was_active = False
         self.focused = False
+        self.game_focused = False
         self.running = True
 
     # ---------- utilidades ----------
@@ -34,6 +52,8 @@ class Engine:
         if now - self._rect_checked > 1.0 or self._rect is None:
             self._rect_checked = now
             self._rect = self.backend.game_rect(self.cfg.window) or self.backend.screen_rect()
+            if self._rect.height > 0:     # la navegación mide distancias con la proporción real
+                self.full_layout.set_aspect(min(4.0, max(1.0, self._rect.width / self._rect.height)))
         return self._rect
 
     def _buzz(self, low: float, high: float, ms: int) -> None:
@@ -42,17 +62,42 @@ class Engine:
 
     def _release_everything(self) -> None:
         self.bindings.release_all()
-        for a in list(self._down):
-            self._output(a, False)
+        failed = None
+        for a in list(self._down):          # intenta soltar todo, aunque alguna falle
+            try:
+                self._output(a, False)
+            except OSError as e:
+                failed = failed or e
+        if failed is not None:
+            raise failed
 
     def _output(self, action: Action, down: bool) -> None:
+        if down and action in self._stale:
+            self._output(action, False)      # primero el "soltar" que había quedado pendiente
         if down == (action in self._down):
             return
-        if action.kind == "mouse":
-            self.backend.mouse(action.arg, down)
-        else:
-            self.backend.key(action.arg, down)
+        try:
+            if action.kind == "mouse":
+                self.backend.mouse(action.arg, down)
+            else:
+                self.backend.key(action.arg, down)
+        except OSError:
+            if not down:
+                self._stale.add(action)       # Windows no lo soltó: se reintenta, no se pierde
+            raise
         (self._down.add if down else self._down.discard)(action)
+        if not down:
+            self._stale.discard(action)
+
+    def adopt_pending(self, old: Engine) -> None:
+        """Al reemplazar el motor: lo que el anterior no pudo soltar, lo sigue intentando este."""
+        self._down |= old._down
+        self._stale |= old._down
+
+    def _retry_stale(self) -> None:
+        """Reintenta soltar lo que Windows rechazó antes, para que nada quede apretado."""
+        for a in list(self._stale):
+            self._output(a, False)
 
     # ---------- navegación ----------
     def _go(self, slot: Slot, now: float) -> None:
@@ -63,25 +108,107 @@ class Engine:
         self.cursor.glide_to(self._bounds(now).to_screen(slot.x, slot.y), now)
         log.debug("→ %s", slot.label)
 
+    @property
+    def _nav(self) -> Layout:
+        """Las casillas que se navegan ahora: las del juego o las de la capa abierta."""
+        if self.layer == "game":
+            return self.layout
+        return self.full_layout.layer(self.layer) or self.layout
+
     def _snap(self, direction: str, now: float) -> None:
         rect = self._bounds(now)
         px, py = rect.to_percent(*self.cursor.position)
-        near, dist = self.layout.nearest(px, py)
+        near, dist = self._nav.nearest(px, py)
         if dist > self.cfg.snap_radius:
             self._go(near, now)       # primer toque: engancha a la grilla
             return
-        target = self.layout.neighbor(near, direction)
+        target = self._nav.neighbor(near, direction)
         if target is None:
             self._buzz(0.35, 0.0, 40)  # tope: no hay nada en esa dirección
             return
         self._go(target, now)
 
     def _jump(self, zone: str, now: float) -> None:
+        if self.layer != "game":
+            self._close_layer(now, restore=False)
         slot = self._last_in_zone.get(zone) or self.layout.home(zone)
         if slot is None:
             log.warning("La zona '%s' no está definida en el layout", zone)
             return
         self._go(slot, now)
+
+    # ---------- capas (menú, mejoras) ----------
+    def _toggle_layer(self, name: str, now: float) -> None:
+        if self.layer == name:
+            self._close_layer(now)
+            return
+        nav = self.full_layout.layer(name)
+        if nav is None:
+            log.warning("La capa '%s' no tiene casillas en el layout", name)
+            self._buzz(0.35, 0.0, 40)
+            return
+        if self._down:                       # algo agarrado: abrir la capa lo dejaría colgado
+            log.info("No abro la capa '%s' con un botón apretado", name)
+            self._buzz(0.35, 0.0, 40)
+            return
+        if self.layer == "game":
+            self._return_slot = self._slot
+        self.layer = name
+        log.info("Capa: %s", name)
+        self._buzz(0.0, 0.5, 70)
+        home = nav.named(name, LAYER_HOME.get(name, "")) or nav.slots[0]
+        self._go(home, now)
+
+    def _close_layer(self, now: float, restore: bool = True) -> None:
+        if self.layer == "game":
+            return
+        self.layer = "game"
+        self._pending_click = None
+        log.info("Capa: game")
+        self._buzz(0.3, 0.0, 60)
+        back, self._return_slot = self._return_slot, None
+        self._slot = None
+        if restore and back is not None:
+            self._go(back, now)
+
+    def _shortcut(self, name: str, now: float) -> None:
+        """Atajo de capa: lleva el cursor al punto y hace clic cuando llega."""
+        slot = self._nav.named(self.layer, name)
+        if slot is None:
+            log.warning("La capa '%s' no tiene el punto '%s'", self.layer, name)
+            return
+        self._go(slot, now)
+        self._pending_click = slot
+
+    def _click_when_arrived(self, now: float) -> None:
+        if self._pending_click is None or self.cursor.gliding:
+            return
+        slot, self._pending_click = self._pending_click, None
+        self._output(CLICK, True)
+        self._output(CLICK, False)
+        self._after_click(now, slot)
+
+    def _reset_layer(self) -> None:
+        """Vuelve al juego sin mover el cursor (pausa, calibración o cambio de modo)."""
+        self._pending_click = None
+        if self.layer != "game":
+            self.layer, self._return_slot, self._slot = "game", None, None
+            log.info("Capa: game")
+
+    def _after_click(self, now: float, slot: Slot | None = None) -> None:
+        near = slot
+        if near is None:
+            px, py = self._bounds(now).to_percent(*self.cursor.position)
+            near, dist = self._nav.nearest(px, py)
+            if dist > self.cfg.snap_radius:
+                return
+        key = (near.zone, near.name)
+        if key in CLOSES_LAYER:
+            self._close_layer(now)
+        elif key in AFTER_CLICK:
+            target = self._nav.named(near.zone, AFTER_CLICK[key])
+            if target is not None:
+                self._go(target, now)
 
     # ---------- control externo ----------
     def toggle_pause(self) -> None:
@@ -98,7 +225,10 @@ class Engine:
             self._release_everything()
 
     def release(self) -> None:
-        self._release_everything()
+        try:
+            self._release_everything()
+        finally:
+            self._reset_layer()
 
     # ---------- eventos ----------
     def _handle(self, ev: Event, active: bool, now: float) -> None:
@@ -108,8 +238,28 @@ class Engine:
             return
         if not active:
             return
-        if a.holdable:
+        if a.kind == "layer":
+            if ev.type == "press":
+                self._toggle_layer(a.arg, now)
+            return
+        in_layer = self.layer != "game"
+        shortcut = LAYER_SHORTCUTS.get(self.layer, {}).get(ev.button)
+        # El botón solo (no un combo con LB) reemplaza su acción normal dentro de la capa.
+        if shortcut and self.cfg.bindings.get(ev.button) == a:
+            if ev.type == "press":
+                self._shortcut(shortcut, now)
+            return
+        if in_layer and ev.button == LAYER_EXIT_BUTTON:
+            if ev.type == "press":                # B sale de la capa, no hace clic derecho
+                self._close_layer(now)
+            return
+        if a.holdable and self.cfg.drag_toggle and ev.button == DRAG_BUTTON and not in_layer:
+            if ev.type == "press":                # soltar el gatillo no hace nada
+                self._output(a, a not in self._down)
+        elif a.holdable:
             self._output(a, ev.type != "release")
+            if in_layer and ev.type == "release" and a.kind == "mouse" and a.arg == "left":
+                self._after_click(now)
         elif a.kind == "snap":
             self._snap(a.arg, now)
         elif a.kind == "jump" and ev.type == "press":
@@ -121,17 +271,22 @@ class Engine:
         if state is None:
             self.on_disconnect()
             return
-        focused = not self.cfg.only_when_focused or self.backend.game_focused(self.cfg.window)
+        self.game_focused = self.backend.game_focused(self.cfg.window)   # el servicio lo reusa
+        focused = not self.cfg.only_when_focused or self.game_focused
         self.focused = focused
         active = focused and not self.paused
         if self._was_active and not active:
-            self._release_everything()
+            self._release_everything()           # la capa queda abierta: esperar la cola en otra ventana es normal
+            self._pending_click = None
         self._was_active = active
+        if active and self._stale:
+            self._retry_stale()
 
         for ev in self.bindings.update(state.buttons, now):
             self._handle(ev, active, now)
         if focused and not self.paused:
             self.cursor.update(now, dt, state.left, state.right, self._bounds(now))
+            self._click_when_arrived(now)
 
     def run(self) -> None:
         period = 1.0 / self.cfg.tick_rate

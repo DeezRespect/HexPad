@@ -133,6 +133,7 @@ class AnalogCursor:
         ox, oy = self._pos  # type: ignore[misc]
         try:
             self._send_move(x, y, ox, oy)
+            self._mark_ok()
         except OSError:
             # Si un modo está bloqueado (Vanguard rechaza el movimiento simulado),
             # probamos los otros en orden en vez de cortar todo.
@@ -141,6 +142,7 @@ class AnalogCursor:
                 self.mode = alt
                 try:
                     self._send_move(x, y, ox, oy)
+                    self._mark_ok()
                     self.on_mode_change(alt)
                     break
                 except OSError:
@@ -148,6 +150,11 @@ class AnalogCursor:
             else:
                 self._mark_blocked()
         self._pos = (x, y)
+
+    def _mark_ok(self) -> None:
+        if self.move_blocked:
+            log.info("El cursor se vuelve a mover")
+            self.move_blocked = False
 
     def _mark_blocked(self) -> None:
         if not self.move_blocked:
@@ -169,6 +176,10 @@ class AnalogCursor:
                 self.backend.move_by(sx, sy)
                 self._last_sent = (sx, sy)
                 self._moved_last_tick = True
+
+    @property
+    def gliding(self) -> bool:
+        return self._glide is not None
 
     def glide_to(self, target: tuple[float, float], now: float) -> None:
         self._sync()

@@ -125,9 +125,19 @@ if IS_WINDOWS:
     user32.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
     user32.GetForegroundWindow.restype = wintypes.HWND
     kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    user32.GetClientRect.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.RECT))
+    user32.ClientToScreen.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.POINT))
+    user32.GetCursorPos.argtypes = (ctypes.POINTER(wintypes.POINT),)
+    user32.SetCursorPos.argtypes = (ctypes.c_int, ctypes.c_int)
+    for _fn in (user32.IsWindow, user32.IsWindowVisible, user32.IsIconic):
+        _fn.argtypes = (wintypes.HWND,)
+    user32.GetSystemMetrics.argtypes = (ctypes.c_int,)
     kernel32.QueryFullProcessImageNameW.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
                                                     ctypes.POINTER(wintypes.DWORD))
-    _proc_cache: dict[int, str] = {}
+    _proc_cache: dict[int, tuple[str, float]] = {}
+    _PROC_TTL = 5.0      # segundos: Windows recicla los PID, así que el nombre no se guarda para siempre
 
     def _pid(hwnd: int) -> int:
         pid = wintypes.DWORD()
@@ -137,8 +147,10 @@ if IS_WINDOWS:
     def process_name(hwnd: int) -> str:
         pid = wintypes.DWORD()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-        if pid.value in _proc_cache:
-            return _proc_cache[pid.value]
+        now = time.monotonic()
+        cached = _proc_cache.get(pid.value)
+        if cached is not None and now - cached[1] < _PROC_TTL:
+            return cached[0]
         name = ""
         handle = kernel32.OpenProcess(0x1000, False, pid.value)  # PROCESS_QUERY_LIMITED_INFORMATION
         if handle:
@@ -149,7 +161,7 @@ if IS_WINDOWS:
             kernel32.CloseHandle(handle)
         if len(_proc_cache) > 512:
             _proc_cache.clear()
-        _proc_cache[pid.value] = name
+        _proc_cache[pid.value] = (name, now)
         return name
 
     def foreground_window() -> WindowInfo | None:
@@ -301,12 +313,19 @@ if IS_WINDOWS:
             return w * h
 
         def screen_rect(self) -> Rect:
-            return Rect(0, 0, user32.GetSystemMetrics(0), user32.GetSystemMetrics(1))
+            return screen_rect()
+
+    def screen_rect() -> Rect:
+        """El monitor principal, sin crear un backend (que pide el timer de 1 ms al sistema)."""
+        return Rect(0, 0, user32.GetSystemMetrics(0), user32.GetSystemMetrics(1))
 
 
 if not IS_WINDOWS:
     def foreground_window() -> WindowInfo | None:  # noqa: F811
         return None
+
+    def screen_rect() -> Rect:  # noqa: F811
+        return Rect(0, 0, 1920, 1080)
 
 
 def is_admin() -> bool:
@@ -325,14 +344,19 @@ def relaunch_as_admin() -> bool:
         return False
     import ctypes
     import subprocess
+    from ctypes import wintypes
 
     from .paths import app_dir
     if getattr(sys, "frozen", False):
         exe, params = sys.executable, subprocess.list2cmdline(sys.argv[1:])
     else:
         exe, params = sys.executable, subprocess.list2cmdline(["-m", "hexpad", *sys.argv[1:]])
-    rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", exe, params, str(app_dir()), 1)
-    return rc > 32   # <= 32 = error o el usuario dijo que no
+    shell32 = ctypes.WinDLL("shell32")
+    shell32.ShellExecuteW.restype = wintypes.HINSTANCE
+    shell32.ShellExecuteW.argtypes = (wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR,
+                                      wintypes.LPCWSTR, ctypes.c_int)
+    rc = shell32.ShellExecuteW(None, "runas", exe, params, str(app_dir()), 1)
+    return (rc or 0) > 32   # <= 32 = error o el usuario dijo que no (un 0 llega como None)
 
 
 def make_backend():

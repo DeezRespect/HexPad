@@ -4,7 +4,7 @@
 
 <h1 align="center">HexPad</h1>
 <p align="center"><b>Play Teamfight Tactics on PC with a controller.</b><br>
-Xbox · PlayStation · Switch Pro · generic. No setup, no scripts, no Python.</p>
+Xbox · PlayStation · Switch Pro · generic. No drivers, no scripts, no Python.</p>
 
 <p align="center">
   <a href="https://github.com/DeezRespect/hexpad/releases/latest"><img src="https://img.shields.io/github/v/release/DeezRespect/hexpad?color=c8aa6e&label=download" alt="Download"></a>
@@ -17,6 +17,10 @@ Xbox · PlayStation · Switch Pro · generic. No setup, no scripts, no Python.</
 <p align="center"><a href="README.es.md">🇦🇷 Leer en español</a></p>
 
 <p align="center">
+  <img src="docs/hexpad-demo.gif" width="760" alt="HexPad in action: D-pad slot jumps, dragging units, augments and accepting a match">
+</p>
+
+<p align="center">
   <img src="docs/main-en.png" width="300" alt="Main window">
   <img src="docs/controls-en.png" width="300" alt="Controls">
 </p>
@@ -27,12 +31,12 @@ Go to **[Releases](https://github.com/DeezRespect/hexpad/releases/latest)** and 
 
 | File | For |
 |---|---|
-| `HexPad-Setup-x.y.z.exe` | **Most people.** Installs in seconds, no admin rights, adds a Start menu shortcut. |
+| `HexPad-Setup-x.y.z.exe` | **Most people.** Installs in seconds into Program Files (asks for admin once) and adds a Start menu shortcut. |
 | `HexPad-x.y.z-portable.zip` | Unzip and run. Nothing gets installed; settings stay in that folder. |
 
 > HexPad asks for **administrator** permission when it opens: TFT runs as admin, and Windows won't let a regular program send it input.
 >
-> **Windows 11 "Smart App Control" blocked it?** Signed releases are on the way (see the [code signing policy](CODE_SIGNING_POLICY.md)). Until then, Smart App Control has no "run anyway" option: you'd need to turn it off in *Windows Security → App & browser control*.
+> **Windows 11 "Smart App Control" blocked it?** HexPad isn't code-signed yet: free signing for open-source projects requires more adoption, and paid certificates cost hundreds of dollars a year (see the [code signing policy](CODE_SIGNING_POLICY.md)). Meanwhile, Smart App Control has no "run anyway" option: you'd need to turn it off in *Windows Security → App & browser control*.
 >
 > **"Windows protected your PC"?** The app isn't code-signed yet (certificates cost money). Click **More info → Run anyway**. The source code is right here, and every release is built by GitHub Actions from this repo, with SHA-256 checksums attached.
 
@@ -65,11 +69,20 @@ Button names follow your controller: HexPad detects whether it's Xbox, PlayStati
 | Menu | Options | Menu (Esc) |
 | **LB +** D-pad | **L1 +** D-pad | Go to board ↑ · shop ↓ · items ← · players → |
 | **LB +** X / Y | **L1 +** □ / △ | Previous / next board |
+| **LB +** Menu | **L1 +** Options | Open / close the **menu layer** |
+| **LB +** A | **L1 +** ✕ | Open / close the **augments layer** |
+
+**Menu and augments layers.** Some screens sit on top of the board, so they get their own slots that only exist while the layer is open. Inside a layer the D-pad only moves between its slots, A clicks and B closes it without clicking.
+- **Menu layer:** the main button in the bottom-right corner (Play, Start, Play again), the four game modes, Accept, Cancel queue and the back arrow. From Play, ← goes to the modes. Picking a mode sends the cursor back to Start. Shortcuts: **Y / △ accepts the match** (and closes the layer) and **X / □ cancels the queue**. The layer stays open if you switch to another window while you wait.
+- **Augments layer:** the three cards, their reroll buttons and the button that hides them to look at the board. Rerolling keeps the layer open; picking a card closes it and puts the cursor back where it was.
+- HexPad doesn't read the screen, so it never opens a layer by itself. If the augment timer runs out, close the layer with B or the same combo.
 
 **Common moves**
 - **Buy:** LB + ↓ → ← / → → A
 - **Field a unit:** L3 → pick it with ← / → → hold A → ↑ ↑ → release A
 - **Equip an item:** LB + ← → hold A → move to the unit → release A
+- **Queue up:** LB + Menu → A (Play) → ← → A (mode) → A (Start) → when the match pops: Y / △ (Accept)
+- **Pick an augment:** LB + A → ← / → → A
 
 Every binding can be changed in `config.toml` (**Open settings folder** in the app).
 
@@ -85,9 +98,33 @@ Every binding can be changed in `config.toml` (**Open settings folder** in the a
 - **Any resolution, DPI scaling and multi-monitor** setup. It reads the game window, so there's nothing to configure.
 - Vibration feedback, English and Spanish, settings that survive updates.
 
+## Tested controllers
+
+- DualSense (PS5)
+
+Using HexPad with another controller or a handheld like the ROG Ally? [Tell us how it went](https://github.com/DeezRespect/hexpad/issues/new/choose) and it'll be added here.
+
 ## FAQ
 
-**Can I get banned?** HexPad maps each button to a single mouse or keyboard input, just like Steam Input, DS4Windows or JoyToKey. It doesn't use macros, automate decisions or read the game's memory or screen. That said, Riot doesn't officially endorse third-party input tools and could change its policy, so use it at your own risk.
+### Vanguard and bans
+
+**Can I get banned?** Nobody can promise that, including me. Riot hasn't approved HexPad; I've asked them directly and will post their answer here. Use it at your own risk. This is exactly what HexPad does, so you can judge for yourself:
+
+- **Sends input through standard Windows functions:** `SendInput` for keys and clicks, `SetCursorPos` to place the cursor. Steam Input and DS4Windows work the same way.
+- **Looks for the game window** by process name and title, and reads its position and size. It only acts while TFT is the focused window and releases every key when you alt-tab.
+- **Runs as administrator** because the TFT client does. Without it, Windows blocks HexPad's input.
+- **One button press is one input.** No macros, no automated decisions.
+- **It does not** read or write the game's memory, inject code or DLLs, install drivers, hook into the game or read the screen.
+
+Last tested with the live client: December 2026.
+
+### Everything else
+
+**Can I drag without holding the trigger?** Yes. Turn on **Drag without holding the right trigger** in Settings: one tap on RT/R2 picks the unit up, another tap drops it.
+
+**How do I report a bug?** Click **Copy diagnostics** at the bottom of the app and paste the text in a [GitHub issue](https://github.com/DeezRespect/hexpad/issues/new/choose). It includes your HexPad version, Windows version, controller, game window size, settings and slot layout. It doesn't include your log or other windows' titles.
+
+**The slots are off after a TFT patch.** Run **Calibrate slots** again. If the defaults are off for everyone, open a ["slots are off after a patch" issue](https://github.com/DeezRespect/hexpad/issues/new/choose) with a screenshot and your diagnostics.
 
 **TFT isn't detected.** Open the game, click **Detect window** in HexPad and click the TFT window within 5 seconds. HexPad remembers it (this also future-proofs it if Riot changes the client again).
 

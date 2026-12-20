@@ -88,6 +88,21 @@ async function setSetting(name, value) {
 }
 
 /* ---------------- avisos ---------------- */
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (_) {
+    const ta = document.createElement("textarea");   // respaldo si el portapapeles moderno no está disponible
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    ta.remove();
+    return ok;
+  }
+}
+
 function toast(text, kind = "info", ms = 3200) {
   const el = $("#toast");
   el.textContent = text;
@@ -126,7 +141,8 @@ function update() {
   setRow("pad", S.pad_name || t("pad.none"), S.pad_name ? "ok" : "bad");
   setRow("game", S.game === "none" ? t("game.none") : S.game === "focused" ? t("game.focused") : t("game.background"),
     S.game === "none" ? "bad" : S.game === "focused" ? "ok" : "warn");
-  const stateCls = { active: "ok", calibrating: "ok", testing: "ok", waiting: "warn", paused: "warn", blocked: "bad", anticheat: "bad" };
+  const stateCls = { active: "ok", layer_menu: "ok", layer_augments: "ok", calibrating: "ok", testing: "ok",
+    waiting: "warn", paused: "warn", blocked: "bad", anticheat: "bad" };
   setRow("state", t(`state.${S.state}`), stateCls[S.state] || "");
 
   $("#admin").classList.toggle("hidden", !S.need_admin);
@@ -148,7 +164,7 @@ function update() {
   if (view === "controls") {
     const live = C.modifier && pressed.has(C.modifier);
     const layer = forcedLayer || live;
-    const key = [family(), layer, C.lang, C.settings.theme, JSON.stringify(C.diagram.base).length].join("|");
+    const key = [family(), layer, C.lang, C.settings.theme, JSON.stringify(C.diagram)].join("|");   // cualquier cambio redibuja
     if (key !== ctlKey) {
       ctlKey = key;
       renderControls($("#diagram"), {
@@ -185,7 +201,7 @@ async function poll() {
     try { S = await api().status(); update(); } catch (e) { console.error(e); }
     busy = false;
   }
-  setTimeout(poll, 50);
+  setTimeout(poll, document.hidden ? 1000 : 50);   // en la bandeja no hace falta actualizar 20 veces por segundo
 }
 
 /* ---------------- eventos ---------------- */
@@ -196,6 +212,11 @@ function wire() {
   $("#t-ov").onclick = () => api().toggle_overlay();
   $$("[data-back]").forEach((b) => { b.onclick = () => { api().play(); show("main"); }; });
   $("#btn-folder").onclick = () => api().open_folder();
+  $("#btn-diag").onclick = async () => {
+    const text = await api().diagnostics();
+    const ok = await copyText(text);
+    toast(t(ok ? "toast.diag" : "toast.diag_fail"), ok ? "ok" : "bad");
+  };
   $("#btn-repo").onclick = () => api().open_url("repo");
   $("#btn-donate").onclick = () => api().open_url("donate");
   $("#btn-admin").onclick = async () => { if (!(await api().restart_admin())) toast(t("admin.fail"), "bad"); };
@@ -207,12 +228,17 @@ function wire() {
     }
   };
   $("#btn-detect").onclick = () => {
+    const btn = $("#btn-detect");
+    if (btn.disabled) return;
+    btn.disabled = true;                       // una sola cuenta regresiva a la vez
     let n = 5;
     const tick = async () => {
       if (n > 0) { toast(t("detect.countdown", { n }), "info", 0); n -= 1; setTimeout(tick, 1000); return; }
-      const r = await api().detect_window();
-      if (r.ok) { C = await api().config(); toast(t("detect.ok", { process: r.process }), "ok"); }
-      else toast(t("detect.fail"), "warn", 4500);
+      try {
+        const r = await api().detect_window();
+        if (r.ok) { C = await api().config(); toast(t("detect.ok", { process: r.process }), "ok"); }
+        else toast(t("detect.fail"), "warn", 4500);
+      } finally { btn.disabled = false; }
     };
     tick();
   };

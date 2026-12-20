@@ -13,6 +13,7 @@ from .config import Config
 from .cursor import AnalogCursor
 from .gamepad_state import PadState
 from .i18n import t
+from .layout import NAMED_ZONES
 
 
 @dataclass(frozen=True)
@@ -65,6 +66,10 @@ def build_toml(pts: dict[str, tuple[float, float]], old: dict) -> str:
         else:
             continue
         lines += [f"[{zone}]", f"first = {first}", f"last = {last}", f"count = {count}", ""]
+    # La calibración no toca los botones de la tienda ni las capas: se conservan tal cual.
+    for zone in NAMED_ZONES:
+        if isinstance(old.get(zone), dict) and old[zone]:
+            lines += [f"[{zone}]", *(f"{name} = {_fmt(v)}" for name, v in old[zone].items()), ""]
     return "\n".join(lines)
 
 

@@ -14,8 +14,14 @@ DEFAULTS = Path(__file__).resolve().parent.parent / "hexpad" / "defaults"
 
 
 @pytest.fixture
-def layout():
+def full_layout():
     return Layout.load(DEFAULTS / "layout.toml")
+
+
+@pytest.fixture
+def layout(full_layout):
+    """La capa del juego: lo que se navega durante la partida."""
+    return full_layout.layer("game")
 
 
 @pytest.fixture
@@ -30,6 +36,7 @@ def test_slot_counts(layout):
     assert len(layout.zone("shop")) == 5
     assert len(layout.zone("items")) == 10
     assert len(layout.zone("players")) == 8
+    assert [s.name for s in layout.zone("shop_buttons")] == ["buy_xp", "reroll"]
 
 
 def slot(layout, zone, i):
@@ -52,7 +59,8 @@ def test_right_stays_in_row(layout):
 def test_board_edges_and_zones(layout):
     last_row_first = slot(layout, "board", 21)
     assert layout.neighbor(last_row_first, "down").zone == "bench"
-    assert layout.neighbor(slot(layout, "bench", 0), "down").zone == "shop"
+    assert layout.neighbor(slot(layout, "bench", 0), "down").name == "buy_xp"   # justo debajo
+    assert layout.neighbor(slot(layout, "bench", 1), "down").zone == "shop"
     assert layout.neighbor(slot(layout, "shop", 2), "up").zone == "bench"
     assert layout.neighbor(slot(layout, "bench", 0), "left").zone == "items"
     assert layout.neighbor(slot(layout, "board", 6), "right").zone == "players"
@@ -274,3 +282,435 @@ def test_blocked_movement_falls_back_to_setcursorpos_and_buttons_keep_working(cf
     assert eng.cursor.mode == "system" and eng.mode_changed == "system"
     assert any(e[0] == "set" for e in be.log)
     assert ("key", "d", True) in be.log and ("key", "d", False) in be.log
+
+
+# ---------- arrastrar sin mantener (drag_toggle) ----------
+def clicks(be):
+    return [e for e in be.log if e[0] == "mouse"]
+
+
+def test_drag_toggle_off_keeps_hold_behaviour(cfg, layout):
+    be, pad = FakeBackend(), FakePad()
+    eng = Engine(cfg, layout, pad, be)
+    run(eng, pad, [({"RT"}, (0, 0)), (set(), (0, 0))])
+    assert clicks(be) == [("mouse", "left", True), ("mouse", "left", False)]
+
+
+def test_drag_toggle_grabs_and_drops_with_two_taps(cfg, layout):
+    cfg.drag_toggle = True
+    be, pad = FakeBackend(), FakePad()
+    eng = Engine(cfg, layout, pad, be)
+    run(eng, pad, [({"RT"}, (0, 0)), (set(), (0, 0))])           # toque 1: agarra y queda apretado
+    assert clicks(be) == [("mouse", "left", True)]
+    t = run(eng, pad, [(set(), (1, 0))] * 20, 1)                   # mover sin tocar nada: sigue arrastrando
+    assert clicks(be) == [("mouse", "left", True)]
+    run(eng, pad, [({"RT"}, (0, 0)), (set(), (0, 0))], t)        # toque 2: suelta
+    assert clicks(be) == [("mouse", "left", True), ("mouse", "left", False)]
+
+
+def test_drag_toggle_only_affects_right_trigger(cfg, layout):
+    cfg.drag_toggle = True
+    be, pad = FakeBackend(), FakePad()
+    eng = Engine(cfg, layout, pad, be)
+    run(eng, pad, [({"A"}, (0, 0)), (set(), (0, 0))])            # A sigue siendo un clic normal
+    assert clicks(be) == [("mouse", "left", True), ("mouse", "left", False)]
+    run(eng, pad, [({"RB"}, (0, 0)), (set(), (0, 0))], 1)        # y las teclas también
+    assert [e for e in be.log if e[0] == "key"] == [("key", "e", True), ("key", "e", False)]
+
+
+def test_drag_toggle_releases_on_focus_loss(cfg, layout):
+    cfg.drag_toggle = True
+    be, pad = FakeBackend(), FakePad()
+    eng = Engine(cfg, layout, pad, be)
+    run(eng, pad, [({"RT"}, (0, 0)), (set(), (0, 0))])
+    be.focused = False                                            # alt-tab con algo agarrado
+    run(eng, pad, [(set(), (0, 0))], 1)
+    assert clicks(be) == [("mouse", "left", True), ("mouse", "left", False)]
+
+
+def test_drag_toggle_config_parsed():
+    assert from_dict({"general": {"drag_toggle": True}}).drag_toggle is True
+    assert from_dict({}).drag_toggle is False
+
+
+def test_events_carry_their_button():
+    r = make_resolver()
+    evs = r.update(frozenset({"A"}), 0.0) + r.update(frozenset(), 0.1)
+    assert [(e.type, e.button) for e in evs] == [("press", "A"), ("release", "A")]
+    evs = r.update(frozenset({"LB", "X"}), 0.2)                   # un combo informa el botón, no el modificador
+    assert [(e.action.arg, e.button) for e in evs] == [("r", "X")]
+    assert [e.button for e in r.release_all()] == ["X"]
+
+
+# ---------- capas: menú y mejoras ----------
+SCREEN = Rect(0, 0, 1920, 1080)
+
+
+def tap(eng, pad, buttons, t, idle=30):
+    """Apretar y soltar, y esperar a que el cursor llegue."""
+    return run(eng, pad, [(set(buttons), (0, 0)), (set(), (0, 0))] + [(set(), (0, 0))] * idle, t)
+
+
+def under_cursor(full_layout, be):
+    s, dist = full_layout.nearest(*SCREEN.to_percent(*be.cursor))
+    assert dist < 0.5, "el cursor no quedó sobre una casilla"
+    return s.zone, (s.name or s.index)
+
+
+def test_layers_load_from_layout(full_layout):
+    aug, menu, game = full_layout.layer("augments"), full_layout.layer("menu"), full_layout.layer("game")
+    assert [s.name for s in aug.slots] == ["card1", "card2", "card3", "reroll1", "reroll2", "reroll3", "hide"]
+    assert {s.name for s in menu.slots} == {"play", "normal", "ranked", "double_up", "tockers_trials",
+                                            "accept", "cancel", "back"}
+    assert not any(s.layer != "game" for s in game.slots)        # el juego no ve las capas
+    assert len(game.slots) == 28 + 9 + 5 + 10 + 8 + 2
+
+
+def test_augments_layer_navigation_pick_and_return(cfg, full_layout):
+    be, pad = FakeBackend(), FakePad()
+    eng = Engine(cfg, full_layout, pad, be)
+    t = tap(eng, pad, {"L3"}, 0)                                   # estoy en el banco
+    assert under_cursor(full_layout, be) == ("bench", 4)
+
+    t = tap(eng, pad, {"LB", "A"}, t)                              # abre la capa: carta del medio
+    assert eng.layer == "augments" and under_cursor(full_layout, be) == ("augments", "card2")
+    t = tap(eng, pad, {"DPAD_RIGHT"}, t)
+    assert under_cursor(full_layout, be) == ("augments", "card3")
+    t = tap(eng, pad, {"DPAD_RIGHT"}, t)                           # tope: no se va a los jugadores
+    assert under_cursor(full_layout, be) == ("augments", "card3")
+    t = tap(eng, pad, {"DPAD_DOWN"}, t)
+    assert under_cursor(full_layout, be) == ("augments", "reroll3")
+    t = tap(eng, pad, {"DPAD_DOWN"}, t)
+    assert under_cursor(full_layout, be) == ("augments", "hide")
+    t = tap(eng, pad, {"DPAD_UP"}, t)
+    t = tap(eng, pad, {"DPAD_UP"}, t)
+    t = tap(eng, pad, {"DPAD_LEFT"}, t)
+    assert under_cursor(full_layout, be) == ("augments", "card1")
+
+    t = tap(eng, pad, {"DPAD_DOWN"}, t)                            # reroll: hace clic y sigue en la capa
+    t = tap(eng, pad, {"A"}, t)
+    assert eng.layer == "augments" and under_cursor(full_layout, be) == ("augments", "reroll1")
+    t = tap(eng, pad, {"DPAD_UP"}, t)
+    t = tap(eng, pad, {"A"}, t)                                    # elegir: cierra y vuelve al banco
+    assert eng.layer == "game" and under_cursor(full_layout, be) == ("bench", 4)
+    assert [e for e in be.log if e[0] == "mouse"] == [("mouse", "left", True), ("mouse", "left", False)] * 2
+
+
+def test_layer_exits_with_b_or_the_same_combo_without_clicking(cfg, full_layout):
+    be, pad = FakeBackend(), FakePad()
+    eng = Engine(cfg, full_layout, pad, be)
+    t = tap(eng, pad, {"LB", "A"}, 0)
+    t = tap(eng, pad, {"B"}, t)                                    # B sale, sin clic derecho
+    assert eng.layer == "game" and not [e for e in be.log if e[0] == "mouse"]
+    t = tap(eng, pad, {"LB", "A"}, t)
+    t = tap(eng, pad, {"LB", "A"}, t)                              # el mismo combo también sale
+    assert eng.layer == "game"
+    tap(eng, pad, {"B"}, t)                                        # y afuera B vuelve a ser clic derecho
+    assert [e for e in be.log if e[0] == "mouse"] == [("mouse", "right", True), ("mouse", "right", False)]
+
+
+def test_menu_layer_play_mode_start_accept(cfg, full_layout):
+    be, pad = FakeBackend(), FakePad()
+    eng = Engine(cfg, full_layout, pad, be)
+    t = tap(eng, pad, {"LB", "START"}, 0)
+    assert eng.layer == "menu" and under_cursor(full_layout, be) == ("menu", "play")
+    t = tap(eng, pad, {"A"}, t)                                    # Play: abre los modos, el cursor queda
+    t = tap(eng, pad, {"DPAD_LEFT"}, t)
+    assert under_cursor(full_layout, be) == ("menu", "normal")
+    t = tap(eng, pad, {"A"}, t)                                    # elegir modo: vuelve solo a Start
+    assert under_cursor(full_layout, be) == ("menu", "play")
+    t = tap(eng, pad, {"A"}, t)                                    # Start: busca partida
+    t = tap(eng, pad, {"DPAD_UP"}, t)
+    assert under_cursor(full_layout, be) == ("menu", "accept")
+    tap(eng, pad, {"A"}, t)                                        # Aceptar: cierra la capa
+    assert eng.layer == "game"
+    assert len([e for e in be.log if e[0] == "mouse"]) == 8       # 4 clics
+
+
+@pytest.mark.parametrize("layer,start", [("menu", "play"), ("augments", "card2")])
+def test_every_layer_point_is_reachable_with_the_dpad(full_layout, layer, start):
+    menu = full_layout.layer(layer)
+    seen, todo = {menu.named(layer, start)}, [menu.named(layer, start)]
+    while todo:
+        s = todo.pop()
+        for d in ("up", "down", "left", "right"):
+            n = menu.neighbor(s, d)
+            if n and n not in seen:
+                seen.add(n)
+                todo.append(n)
+    assert len(seen) == len(menu.slots)
+
+
+def test_layer_does_not_open_while_dragging(cfg, full_layout):
+    cfg.drag_toggle = True
+    be, pad = FakeBackend(), FakePad()
+    eng = Engine(cfg, full_layout, pad, be)
+    t = tap(eng, pad, {"RT"}, 0)                                   # agarré una unidad
+    t = tap(eng, pad, {"LB", "A"}, t)
+    assert eng.layer == "game" and ("mouse", "left", True) in be.log
+    assert ("mouse", "left", False) not in be.log                  # sigue agarrada, nada quedó colgado
+    tap(eng, pad, {"RT"}, t)
+    assert be.log[-1] == ("mouse", "left", False)
+
+
+def test_layer_survives_focus_loss_but_closes_on_jump(cfg, full_layout):
+    """Esperar la cola en otra ventana es normal: la capa sigue abierta al volver."""
+    be, pad = FakeBackend(), FakePad()
+    eng = Engine(cfg, full_layout, pad, be)
+    t = tap(eng, pad, {"LB", "START"}, 0)
+    run(eng, pad, [({"A"}, (0, 0))], t)                            # apretando ✕ justo cuando se va el foco
+    be.focused = False
+    t = tap(eng, pad, set(), t + 0.01)
+    assert eng.layer == "menu" and be.log[-1] == ("mouse", "left", False)   # se soltó igual
+    be.focused = True
+    t = tap(eng, pad, {"Y"}, t)                                    # al volver, △ acepta
+    assert eng.layer == "game"
+    t = tap(eng, pad, {"LB", "A"}, t)
+    t = tap(eng, pad, {"LB", "START"}, t)
+    t = tap(eng, pad, {"LB", "DPAD_UP"}, t)                        # saltar al tablero sale de la capa
+    assert eng.layer == "game" and under_cursor(full_layout, be)[0] == "board"
+
+
+def test_old_layout_file_gets_named_zones_from_defaults(tmp_path):
+    old = tmp_path / "layout.toml"
+    old.write_text((DEFAULTS / "layout.toml").read_text(encoding="utf-8").split("[shop_buttons]")[0],
+                   encoding="utf-8")
+    before = old.read_bytes()
+    lay = Layout.load(old)
+    assert lay.named("menu", "accept") is not None and lay.named("shop_buttons", "buy_xp") is not None
+    assert old.read_bytes() == before                                # se completa en memoria, el archivo no se toca
+
+
+def test_custom_named_zones_survive_calibration():
+    import tomllib
+
+    from hexpad.calibrate import build_toml
+    old = tomllib.loads((DEFAULTS / "layout.toml").read_text(encoding="utf-8"))
+    old["menu"]["accept"] = [51.0, 66.0]                            # alguien lo corrigió a mano
+    pts = {f"board{r}_{e}": (30.0, 40.0 + r) for r in range(4) for e in ("first", "last")}
+    new = tomllib.loads(build_toml(pts, old))
+    assert new["menu"]["accept"] == [51.0, 66.0] and new["augments"]["card2"] == [50.0, 50.0]
+
+
+def test_old_config_gets_layer_combos_but_keeps_custom_ones(tmp_path):
+    text = (DEFAULTS / "config.toml").read_text(encoding="utf-8")
+    old = "\n".join(line for line in text.splitlines() if "layer:" not in line)
+    p = tmp_path / "config.toml"
+    p.write_text(old, encoding="utf-8")
+    before = p.read_bytes()
+    c = load(p)
+    assert str(c.bindings["LB+A"]) == "layer:augments" and str(c.bindings["LB+START"]) == "layer:menu"
+    assert p.read_bytes() == before                                  # en memoria: el archivo queda igual
+
+    p.write_text(old.replace('"LB+B" = "key:center_camera"', '"LB+B" = "key:center_camera"\n"LB+A" = "key:sell"'),
+                 encoding="utf-8")
+    c = load(p)                                                     # LB+A ya estaba usado: se respeta
+    assert str(c.bindings["LB+A"]) == "key:e" and str(c.bindings["LB+START"]) == "layer:menu"
+
+
+def test_menu_shortcuts_accept_and_cancel_queue(cfg, full_layout):
+    be, pad = FakeBackend(), FakePad()
+    eng = Engine(cfg, full_layout, pad, be)
+    t = tap(eng, pad, {"L3"}, 0)                                   # venía del banco
+    t = tap(eng, pad, {"LB", "START"}, t)
+    t = tap(eng, pad, {"X"}, t)                                    # □: cancelar la cola, sin mandar la tecla D
+    assert under_cursor(full_layout, be) == ("menu", "cancel") and eng.layer == "menu"
+    assert not [e for e in be.log if e[0] == "key"]
+    assert [e for e in be.log if e[0] == "mouse"] == [("mouse", "left", True), ("mouse", "left", False)]
+
+    t = tap(eng, pad, {"Y"}, t)                                    # △: aceptar y salir al juego
+    assert eng.layer == "game" and under_cursor(full_layout, be) == ("bench", 4)
+    clicks = [e for e in be.log if e[0] == "mouse"]
+    assert len(clicks) == 4 and not [e for e in be.log if e[0] == "key"]
+
+    tap(eng, pad, {"Y"}, t)                                        # afuera, △ vuelve a ser Comprar XP
+    assert ("key", "f", True) in be.log
+
+
+def test_menu_shortcut_clicks_only_after_the_cursor_arrives(cfg, full_layout):
+    be, pad = FakeBackend(), FakePad()
+    eng = Engine(cfg, full_layout, pad, be)
+    t = tap(eng, pad, {"LB", "START"}, 0)
+    accept = SCREEN.to_screen(*(lambda s: (s.x, s.y))(full_layout.named("menu", "accept")))
+    clicked_at = []
+    real_mouse = be.mouse
+    be.mouse = lambda b, down: clicked_at.append(be.cursor) or real_mouse(b, down)
+    tap(eng, pad, {"Y"}, t)
+    assert clicked_at and all(abs(x - accept[0]) <= 1 and abs(y - accept[1]) <= 1 for x, y in clicked_at)
+
+
+def test_lb_combos_keep_working_inside_the_menu_layer(cfg, full_layout):
+    be, pad = FakeBackend(), FakePad()
+    eng = Engine(cfg, full_layout, pad, be)
+    t = tap(eng, pad, {"LB", "START"}, 0)
+    tap(eng, pad, {"LB", "X"}, t)                                  # L1 + □ no cancela la cola
+    assert eng.layer == "menu" and ("key", "r", True) in be.log
+    assert not [e for e in be.log if e[0] == "mouse"]
+
+
+# ---------- arreglos de la revisión ----------
+def test_old_items_points_format_loads():
+    lay = Layout.from_dict({"board0": {"first": [29, 42], "last": [65, 42], "count": 7},
+                            "items": {"points": [[1.5, 26.0], [1.5, 31.0], [1.5, 36.0]]}})
+    assert [(s.x, s.y) for s in lay.zone("items")] == [(1.5, 26.0), (1.5, 31.0), (1.5, 36.0)]
+
+
+@pytest.mark.parametrize("line", [
+    'x = "a # b"  # nota',
+    'x = "dijo \\"hola\\" # no"  # nota',
+    "x = 'literal # no'  # nota",
+    'x = "barra \\\\" # nota',
+    'x = 3',
+])
+def test_comment_pos_ignores_hashes_inside_strings(line):
+    from hexpad.config import _comment_pos
+    expected = line.rindex("# nota") if "# nota" in line else None   # solo el comentario real cuenta
+    assert _comment_pos(line) == expected
+
+
+def test_set_value_keeps_comment_after_escaped_quotes():
+    import tomllib
+
+    from hexpad.config import set_value
+    text = '[general]\nname = "x"  # comentario\n'
+    out = set_value(text, "general", "name", 'dijo "hola" # no es comentario')
+    assert out.endswith("  # comentario\n")
+    assert tomllib.loads(out)["general"]["name"] == 'dijo "hola" # no es comentario'
+
+
+def test_update_file_is_atomic_and_serialized(tmp_path):
+    import threading
+    import tomllib
+
+    from hexpad.config import update_file
+    p = tmp_path / "config.toml"
+    p.write_text('[general]\na = 0\nb = 0\n', encoding="utf-8")
+
+    def writer(key):
+        for i in range(60):
+            update_file(p, "general", key, i)
+
+    threads = [threading.Thread(target=writer, args=(k,)) for k in ("a", "b")]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    data = tomllib.loads(p.read_text(encoding="utf-8"))
+    assert data["general"] == {"a": 59, "b": 59}                  # ninguna escritura pisó a la otra
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_cursor_reports_and_recovers_from_total_block(cfg, layout):
+    class Blocking(FakeBackend):
+        blocked = True
+
+        def _check(self):
+            if self.blocked:
+                raise OSError("bloqueado")
+
+        def set_cursor(self, x, y):
+            self._check()
+            super().set_cursor(x, y)
+
+        def move_to(self, x, y):
+            self._check()
+            super().move_to(x, y)
+
+        def move_by(self, dx, dy):
+            self._check()
+            super().move_by(dx, dy)
+
+    be, pad = Blocking(), FakePad()
+    eng = Engine(cfg, layout, pad, be)
+    t = run(eng, pad, [(set(), (1, 0))] * 5)
+    assert eng.cursor.move_blocked
+    be.blocked = False
+    run(eng, pad, [(set(), (1, 0))] * 5, t)
+    assert not eng.cursor.move_blocked
+
+
+def test_screen_rect_without_backend():
+    from hexpad.winapi import screen_rect
+    r = screen_rect()
+    assert r.width > 0 and r.height > 0
+
+
+# ---------- segunda revisión: liberaciones fallidas, layout roto, proporción ----------
+class KeyBlockingBackend(FakeBackend):
+    def __init__(self):
+        super().__init__()
+        self.blocked = False
+
+    def key(self, name, down):
+        if self.blocked:
+            raise OSError("bloqueado")
+        super().key(name, down)
+
+
+def test_failed_key_up_is_retried_and_the_button_keeps_working(cfg, layout):
+    be, pad = KeyBlockingBackend(), FakePad()
+    eng = Engine(cfg, layout, pad, be)
+    run(eng, pad, [({"X"}, (0, 0))])                               # reroll apretado
+    be.blocked = True
+    with pytest.raises(OSError):                                    # Windows rechaza el soltar
+        run(eng, pad, [(set(), (0, 0))], 0.1)
+    be.blocked = False
+    run(eng, pad, [(set(), (0, 0))], 0.2)                          # el ciclo siguiente lo reintenta
+    assert be.log[-1] == ("key", "d", False)
+    run(eng, pad, [({"X"}, (0, 0)), (set(), (0, 0))], 0.3)         # y el botón sigue andando
+    assert be.log[-2:] == [("key", "d", True), ("key", "d", False)]
+
+
+def test_pressing_again_resyncs_a_pending_release(cfg, layout):
+    be, pad = KeyBlockingBackend(), FakePad()
+    eng = Engine(cfg, layout, pad, be)
+    run(eng, pad, [({"X"}, (0, 0))])
+    be.blocked = True
+    with pytest.raises(OSError):
+        run(eng, pad, [(set(), (0, 0))], 0.1)
+    be.blocked = False
+    eng.bindings.update(frozenset({"X"}), 0.15)                     # vuelve a apretar antes del reintento
+    eng._output(Action("key", "d"), True)
+    assert be.log[-2:] == [("key", "d", False), ("key", "d", True)]  # primero suelta, después aprieta
+
+
+def test_new_engine_inherits_pending_releases(cfg, layout):
+    be, pad = KeyBlockingBackend(), FakePad()
+    old = Engine(cfg, layout, pad, be)
+    run(old, pad, [({"X"}, (0, 0))])
+    be.blocked = True
+    with pytest.raises(OSError):
+        old.release()
+    be.blocked = False
+    new = Engine(cfg, layout, pad, be)
+    new.adopt_pending(old)
+    run(new, pad, [(set(), (0, 0))], 0.2)
+    assert be.log[-1] == ("key", "d", False)
+
+
+@pytest.mark.parametrize("data", [
+    {"board": {"rows": [{"first": [29, 42], "last": [65, 42]}]}},                       # sin count
+    {"board": {"rows": [{"first": [29, 42], "last": [65, 42], "count": 0}]}},           # count 0
+    {"board": {"rows": [{"first": [29, 42], "last": [65, 42], "count": 500}]}},         # count absurdo
+    {"board": "hola"},                                                                  # board no es tabla
+    {"board": {"rows": ["fila"]}},                                                      # fila no es tabla
+    {"bench": [1, 2, 3]},                                                               # zona mal armada
+    {"bench": {"first": [1, 2], "count": 3}},                                           # sin last
+    {"menu": {"play": "abajo"}},                                                        # punto mal escrito
+])
+def test_broken_layout_raises_layout_error(data):
+    from hexpad.layout import LayoutError
+    base = {"board": {"rows": [{"first": [29, 42], "last": [65, 42], "count": 7}]}}
+    with pytest.raises(LayoutError):
+        Layout.from_dict({**base, **data})
+
+
+def test_navigation_uses_the_real_aspect_ratio(cfg, full_layout):
+    be, pad = FakeBackend(), FakePad()
+    eng = Engine(cfg, full_layout, pad, be)
+    run(eng, pad, [(set(), (0, 0))])
+    assert abs(full_layout.aspect - 16 / 9) < 1e-6
+    be.rect = Rect(0, 0, 2560, 1600)                               # portátil 16:10
+    run(eng, pad, [(set(), (0, 0))] * 3, 2.0)
+    assert abs(full_layout.aspect - 1.6) < 1e-6
+    assert abs(full_layout.layer("augments").aspect - 1.6) < 1e-6  # también las capas

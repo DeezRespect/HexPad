@@ -1,0 +1,39 @@
+name: Controller report / Reporte de control
+description: Tell us how HexPad works with your controller or device / Contanos cómo anda HexPad con tu control o dispositivo
+labels: [controller]
+body:
+  - type: input
+    id: device
+    attributes:
+      label: Controller or device / Control o dispositivo
+      placeholder: "Xbox Series controller, Switch Pro, ROG Ally..."
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Connection / Conexión
+      options: [USB, Bluetooth, Wireless adapter / Adaptador inalámbrico, Built-in / Integrado]
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Does it work? / ¿Funciona?
+      options:
+        - "Everything works / Funciona todo"
+        - "Works with problems / Funciona con problemas"
+        - "Doesn't work / No funciona"
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes / Notas
+      description: Buttons that don't respond, vibration, labels... / Botones que no responden, vibración, etiquetas...
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics / Diagnóstico
+      description: '"Copy diagnostics" in HexPad / "Copiar diagnóstico" en HexPad'
+      render: text

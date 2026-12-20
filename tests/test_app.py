@@ -235,3 +235,407 @@ def test_calibration_overlay_render(files):
     img = render_calibration(layout, 1280, 720, step, {"title": "Calibración", "help": "ayuda", "optional": "opc", "here": "acá"})
     assert img.size == (1280, 720)
     assert img.getchannel("A").getextrema()[0] > 0      # todo el velo recibe clics
+
+
+# ---------- entrada bloqueada por Windows ----------
+class BlockingBackend(FakeBackend):
+    """Como Windows con la pantalla bloqueada, un aviso de UAC o el juego como admin."""
+
+    def __init__(self):
+        super().__init__()
+        self.blocked = False
+
+    def _check(self):
+        from hexpad.winapi import InputBlocked
+        if self.blocked:
+            raise InputBlocked("bloqueado")
+
+    def key(self, name, down):
+        self._check()
+        super().key(name, down)
+
+    def mouse(self, button, down):
+        self._check()
+        super().mouse(button, down)
+
+
+def ticks_pass(svc, n=20):
+    start = svc.status.seq
+    return wait(lambda: svc.status.seq >= start + n)
+
+
+def test_input_blocked_activates_persists_and_recovers(files):
+    from hexpad.app import Api
+    pad, be = FakePad(), BlockingBackend()
+    svc = Service(files, pad_factory=lambda *_: pad, backend_factory=lambda: be)
+    svc.start()
+    try:
+        api = Api(files, svc)
+        assert wait(lambda: svc.status.running)
+        assert not svc.status.input_blocked and api.status()["state"] == "active"
+
+        # se activa ante un error
+        be.blocked = True
+        pad.set({"X"})
+        assert wait(lambda: svc.status.input_blocked)
+        assert api.status()["state"] in ("blocked", "anticheat")
+        pad.set(set())
+
+        # sigue mientras el problema continúa, aunque se vuelva a intentar
+        pad.set({"Y"})
+        assert ticks_pass(svc)
+        pad.set(set())
+        assert ticks_pass(svc)
+        assert svc.status.input_blocked
+
+        # Windows vuelve a aceptar, pero sin ninguna entrada no hay prueba: no se limpia por tiempo
+        be.blocked = False
+        assert ticks_pass(svc, 40)
+        assert svc.status.input_blocked
+
+        # la primera entrada aceptada lo recupera y la interfaz vuelve a "activo"
+        pad.set({"X"})
+        assert wait(lambda: not svc.status.input_blocked)
+        assert ("key", "d", True) in be.log
+        assert api.status()["state"] == "active"
+        pad.set(set())
+
+        # y puede volver a bloquearse
+        be.blocked = True
+        pad.set({"Y"})
+        assert wait(lambda: svc.status.input_blocked)
+        pad.set(set())
+    finally:
+        be.blocked = False
+        svc.stop()
+
+
+def test_input_blocked_recovers_when_lock_screen_ends(files):
+    """Botón apretado, se bloquea la pantalla (se pierde el foco y soltar falla) y después se desbloquea."""
+    pad, be = FakePad(), BlockingBackend()
+    svc = Service(files, pad_factory=lambda *_: pad, backend_factory=lambda: be)
+    svc.start()
+    try:
+        assert wait(lambda: svc.status.running)
+        pad.set({"X"})
+        assert wait(lambda: ("key", "d", True) in be.log)
+
+        be.blocked, be.focused = True, False        # pantalla bloqueada: no se puede soltar la tecla
+        assert wait(lambda: svc.status.input_blocked)
+        assert ("key", "d", False) not in be.log
+        assert ticks_pass(svc)
+        assert svc.status.input_blocked
+
+        be.blocked = False                          # se desbloquea: la tecla se suelta y se recupera
+        assert wait(lambda: ("key", "d", False) in be.log)
+        assert wait(lambda: not svc.status.input_blocked)
+        pad.set(set())
+    finally:
+        be.blocked = False
+        svc.stop()
+
+
+# ---------- superposición de calibración: solo dibuja si cambió ----------
+def test_overlay_draws_only_when_version_changes():
+    from hexpad.cursor import Rect
+    from hexpad.overlay import _CLOSE, Overlay
+    draws, state = [], {"version": 1, "close": False}
+
+    def render_fn():
+        if state["close"]:
+            return None
+        v = state["version"]
+        return v, lambda: draws.append(v) or f"imagen {v}"
+
+    ov = Overlay(None, Rect(0, 0, 100, 100), "", render_fn=render_fn, on_input=lambda *a: None)
+    assert ov._next_frame() == "imagen 1"
+    for _ in range(20):                          # 20 ciclos sin cambios: ninguna imagen nueva
+        assert ov._next_frame() is None
+    assert draws == [1]
+    state["version"] = 2
+    assert ov._next_frame() == "imagen 2" and draws == [1, 2]
+    assert ov._next_frame() is None
+    state["close"] = True
+    assert ov._next_frame() is _CLOSE
+
+
+def test_calibration_render_is_lazy_and_versioned(files, monkeypatch):
+    import hexpad.overlay as overlay_mod
+    from hexpad.app import Api
+    from hexpad.cursor import Rect
+    calls = []
+    real = overlay_mod.render_calibration
+    monkeypatch.setattr(overlay_mod, "render_calibration", lambda *a, **k: calls.append(1) or real(*a, **k))
+
+    pad, be = FakePad(), FakeBackend()
+    svc = Service(files, pad_factory=lambda *_: pad, backend_factory=lambda: be)
+    svc.start()
+    try:
+        assert wait(lambda: svc.status.running)
+        api = Api(files, svc)
+        api._cal_seen, api._cal_started = False, time.monotonic()
+        rect = Rect(0, 0, 640, 360)
+        svc.send("calibrate")
+        assert wait(lambda: svc.status.mode == CALIBRATE)
+
+        v1, draw1 = api._cal_render(rect)
+        v1b, _ = api._cal_render(rect)
+        assert v1 == v1b and calls == []          # pedir la versión no dibuja nada
+        img = draw1()
+        assert img.size == (640, 360) and len(calls) == 1
+
+        svc.send(("cal_click", 100, 200))         # marcar una casilla cambia la versión
+        assert wait(lambda: svc.status.cal_progress[0] == 2)
+        v2, _ = api._cal_render(rect)
+        assert v2 != v1
+
+        pad.name = "DualSense Wireless Controller"   # otro control: cambian las etiquetas de la ayuda
+        assert wait(lambda: svc.status.pad_name == pad.name)
+        v3, _ = api._cal_render(rect)
+        assert v3 != v2
+
+        svc.send(("cal_cancel", 0, 0))
+        assert wait(lambda: svc.status.mode == PLAY)
+        assert api._cal_render(rect) is None      # terminó: la superposición se cierra
+    finally:
+        svc.stop()
+
+
+# ---------- ajuste de arrastre y diagnóstico ----------
+def test_drag_setting_saved_and_reloaded(files):
+    from hexpad.app import Api
+    pad, be = FakePad(), FakeBackend()
+    svc = Service(files, pad_factory=lambda *_: pad, backend_factory=lambda: be)
+    svc.start()
+    try:
+        api = Api(files, svc)
+        assert api.config()["settings"]["drag"] is False
+        api.set_setting("drag", True)
+        assert "drag_toggle = true" in files.config.read_text(encoding="utf-8")
+        assert svc.cfg.drag_toggle is True and api.config()["settings"]["drag"] is True
+    finally:
+        svc.stop()
+
+
+def test_drag_setting_added_to_old_config_without_the_key(files):
+    from hexpad.app import Api
+    text = files.config.read_text(encoding="utf-8")
+    files.config.write_text("\n".join(l for l in text.splitlines() if not l.startswith("drag_toggle")),
+                            encoding="utf-8")                     # config de la 1.0.0
+    pad, be = FakePad(), FakeBackend()
+    svc = Service(files, pad_factory=lambda *_: pad, backend_factory=lambda: be)
+    svc.start()
+    try:
+        api = Api(files, svc)
+        assert svc.cfg.drag_toggle is False
+        api.set_setting("drag", True)
+        assert svc.cfg.drag_toggle is True
+    finally:
+        svc.stop()
+
+
+def test_diagnostics_has_what_a_bug_report_needs(files):
+    from hexpad import __version__
+    from hexpad.app import Api
+    pad, be = FakePad(), FakeBackend()
+    pad.name = "DualSense Wireless Controller"
+    svc = Service(files, pad_factory=lambda *_: pad, backend_factory=lambda: be)
+    svc.start()
+    try:
+        api = Api(files, svc)
+        assert wait(lambda: svc.status.pad_name == pad.name and svc.status.game_rect is not None)
+        text = api.diagnostics()
+        for expected in (__version__, "DualSense Wireless Controller (ps)", "Game window: 1920x1080",
+                         "Mouse mode:", "drag_toggle=False", "[players]"):
+            assert expected in text, expected
+    finally:
+        svc.stop()
+
+
+# ---------- capas: pista en pantalla y estado ----------
+class FakeHint:
+    def __init__(self, layer, layout, rect, text, still_open):
+        self.layer, self.layout, self.text, self.still_open = layer, layout, text, still_open
+        self.closed = False
+
+    def close(self):
+        self.closed = True
+
+
+def test_layer_hint_and_status(files):
+    from hexpad.app import Api
+    hints = []
+    pad, be = FakePad(), FakeBackend()
+    pad.name = "DualSense Wireless Controller"
+    svc = Service(files, pad_factory=lambda *_: pad, backend_factory=lambda: be,
+                  hint_factory=lambda *a: hints.append(FakeHint(*a)) or hints[-1])
+    svc.start()
+    try:
+        api = Api(files, svc)
+        assert wait(lambda: svc.status.running and svc.status.pad_name == pad.name)
+        pad.set({"LB", "A"})
+        assert wait(lambda: svc.status.layer == "augments")
+        pad.set(set())
+        assert api.status()["state"] == "layer_augments"
+        assert len(hints) == 1 and hints[0].layer == "augments"
+        assert hints[0].text.startswith("Mejoras · ✕") or hints[0].text.startswith("Augments · ✕")
+        assert {s.name for s in hints[0].layout.slots} >= {"card1", "reroll1", "hide"}
+        assert hints[0].still_open()
+
+        pad.set({"B"})                                              # salir: la pista se cierra
+        assert wait(lambda: svc.status.layer == "game")
+        pad.set(set())
+        assert wait(lambda: hints[0].closed) and not hints[0].still_open()
+        assert api.status()["state"] == "active"
+    finally:
+        svc.stop()
+
+
+def test_calibration_closes_an_open_layer(files):
+    hints = []
+    pad, be = FakePad(), FakeBackend()
+    svc = Service(files, pad_factory=lambda *_: pad, backend_factory=lambda: be,
+                  hint_factory=lambda *a: hints.append(FakeHint(*a)) or hints[-1])
+    svc.start()
+    try:
+        assert wait(lambda: svc.status.running)
+        pad.set({"LB", "START"})
+        assert wait(lambda: svc.status.layer == "menu")
+        pad.set(set())
+        svc.send("calibrate")
+        assert wait(lambda: svc.status.mode == CALIBRATE and svc.status.layer == "game")
+        assert wait(lambda: hints[0].closed)
+    finally:
+        svc.stop()
+
+
+def test_layer_hint_hides_while_the_game_is_not_focused(files):
+    hints = []
+    pad, be = FakePad(), FakeBackend()
+    svc = Service(files, pad_factory=lambda *_: pad, backend_factory=lambda: be,
+                  hint_factory=lambda *a: hints.append(FakeHint(*a)) or hints[-1])
+    svc.start()
+    try:
+        assert wait(lambda: svc.status.running)
+        pad.set({"LB", "START"})
+        assert wait(lambda: len(hints) == 1)
+        pad.set(set())
+        assert " Y " in hints[0].text and " X " in hints[0].text      # muestra los atajos de aceptar y cancelar
+        be.focused = False                                          # otra ventana al frente: sin cartel
+        assert wait(lambda: hints[0].closed)
+        assert svc.status.layer == "menu"
+        be.focused = True                                           # vuelve: el cartel también
+        assert wait(lambda: len(hints) == 2 and not hints[1].closed)
+    finally:
+        svc.stop()
+
+
+# ---------- arreglos de la revisión: servicio ----------
+class CursorBlockedBackend(FakeBackend):
+    """Todos los modos de mover el cursor fallan (los clics sí andan)."""
+
+    def __init__(self):
+        super().__init__()
+        self.blocked = True
+
+    def _check(self):
+        if self.blocked:
+            raise OSError("bloqueado")
+
+    def set_cursor(self, x, y):
+        self._check()
+        super().set_cursor(x, y)
+
+    def move_to(self, x, y):
+        self._check()
+        super().move_to(x, y)
+
+    def move_by(self, dx, dy):
+        self._check()
+        super().move_by(dx, dy)
+
+
+def test_ui_shows_blocked_when_only_the_cursor_is_blocked(files):
+    from hexpad.app import Api
+    pad, be = FakePad(), CursorBlockedBackend()
+    svc = Service(files, pad_factory=lambda *_: pad, backend_factory=lambda: be)
+    svc.start()
+    try:
+        api = Api(files, svc)
+        assert wait(lambda: svc.status.running)
+        pad.set(set(), left=(1.0, 0.0))                             # solo mover el stick
+        assert wait(lambda: svc.status.input_blocked)
+        assert api.status()["state"] in ("blocked", "anticheat")
+        be.blocked = False
+        assert wait(lambda: not svc.status.input_blocked)            # se recupera al volver a moverse
+        pad.set(set())
+    finally:
+        be.blocked = False
+        svc.stop()
+
+
+def test_focus_is_asked_once_per_tick(files):
+    pad, be = FakePad(), FakeBackend()
+    calls = [0]
+    real = be.game_focused
+
+    def counting(match):
+        calls[0] += 1
+        return real(match)
+
+    be.game_focused = counting
+    svc = Service(files, pad_factory=lambda *_: pad, backend_factory=lambda: be)
+    svc.start()
+    try:
+        assert wait(lambda: svc.status.running)
+        start_calls, start_seq = calls[0], svc.status.seq
+        assert ticks_pass(svc, 100)
+        ticks = svc.status.seq - start_seq
+        assert calls[0] - start_calls <= ticks * 1.1                 # antes eran dos por ciclo
+    finally:
+        svc.stop()
+
+
+# ---------- segunda revisión: servicio y ventana ----------
+class KeyBlocking(FakeBackend):
+    def __init__(self):
+        super().__init__()
+        self.blocked = False
+        self.closed = False
+
+    def key(self, name, down):
+        if self.blocked:
+            raise OSError("bloqueado")
+        super().key(name, down)
+
+    def close(self):
+        self.closed = True
+
+
+def test_commands_survive_a_rejected_release(files):
+    pad, be = FakePad(), KeyBlocking()
+    svc = Service(files, pad_factory=lambda *_: pad, backend_factory=lambda: be)
+    svc.start()
+    try:
+        assert wait(lambda: svc.status.running)
+        pad.set({"X"})                                              # tecla apretada
+        assert wait(lambda: ("key", "d", True) in be.log)
+        be.blocked = True
+        for cmd in ("calibrate", "play", "padtest", "play", "reload"):   # todos sueltan teclas
+            svc.send(cmd)
+            assert ticks_pass(svc, 5)
+            assert svc.status.running, cmd                          # el servicio sigue vivo
+        assert svc.status.input_blocked
+    finally:
+        svc.stop()
+    assert be.closed                                                # y cerró el backend aunque soltar fallara
+
+
+def test_window_fits_small_screens():
+    from hexpad.app import window_size
+    assert window_size(None) == ((520, 860), (480, 720))
+    assert window_size(1040) == ((520, 860), (480, 720))           # monitor 1080p al 100 %
+    (w, h), (mw, mh) = window_size(696)                            # 1080p al 150 % con barra de tareas
+    assert h <= 696 - 24 and mh <= h
+    (w, h), (mw, mh) = window_size(300)                            # absurdo: no baja de 420
+    assert h == 420 and mh == 420

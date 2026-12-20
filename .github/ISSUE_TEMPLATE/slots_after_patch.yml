@@ -1,0 +1,50 @@
+name: Slots are off after a patch / Casillas corridas tras un parche
+description: The cursor misses slots after a TFT update / El cursor no cae en las casillas después de una actualización de TFT
+labels: [layout]
+body:
+  - type: input
+    id: patch
+    attributes:
+      label: TFT patch / Parche de TFT
+      placeholder: "19.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: zone
+    attributes:
+      label: Which slots? / ¿Qué casillas?
+      multiple: true
+      options:
+        - Board / Tablero
+        - Bench / Banco
+        - Shop / Tienda
+        - Items / Objetos
+        - Players / Jugadores
+        - Other (augments, carousel...) / Otras (aumentos, carrusel...)
+    validations:
+      required: true
+  - type: dropdown
+    id: recalibrated
+    attributes:
+      label: Does "Calibrate slots" fix it? / ¿Se arregla con "Calibrar casillas"?
+      options:
+        - "Yes, but the defaults are off / Sí, pero las de fábrica están corridas"
+        - "No / No"
+        - "Didn't try / No probé"
+    validations:
+      required: true
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Screenshot with "Show slots" on / Captura con "Ver casillas" activado
+      description: Drag the image here / Arrastrá la imagen acá
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics / Diagnóstico
+      description: '"Copy diagnostics" in HexPad (includes your layout.toml) / "Copiar diagnóstico" en HexPad (incluye tu layout.toml)'
+      render: text
+    validations:
+      required: true

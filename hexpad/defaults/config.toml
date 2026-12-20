@@ -17,6 +17,7 @@ language = "auto"              # auto | es | en
 theme = "hextech"               # hextech | gold | arcane
 close_to_tray = true            # al cerrar la ventana, HexPad sigue en la bandeja (junto al reloj)
 rumble = true                   # vibración al cambiar de zona / llegar a un tope
+drag_toggle = false             # RT/R2: un toque agarra y otro suelta, sin mantener el gatillo
 snap_radius = 4.0               # si el cursor está más lejos que esto de una casilla, la cruceta primero "engancha"
 
 [cursor]
@@ -57,6 +58,7 @@ buttons = ["LB"]                # mantené LB para la segunda capa
 #   snap:up|down|left|right   salta a la casilla vecina
 #   jump:board|bench|shop|items|players   salta a esa zona (vuelve a la última casilla usada)
 #   pause                     activa/desactiva el joystick
+#   layer:menu|augments       abre/cierra una capa con sus propias casillas (B sale)
 [bindings]
 "A" = "mouse:left"
 "B" = "mouse:right"
@@ -83,3 +85,5 @@ buttons = ["LB"]                # mantené LB para la segunda capa
 "LB+X" = "key:prev_board"
 "LB+Y" = "key:next_board"
 "LB+B" = "key:center_camera"
+"LB+START" = "layer:menu"          # capa de menú: Play, modos, Aceptar (otra vez o B para salir)
+"LB+A" = "layer:augments"          # capa de mejoras: cartas y rerolls (otra vez o B para salir)

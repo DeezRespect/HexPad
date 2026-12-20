@@ -10,12 +10,34 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-ZONES = ("board", "bench", "shop", "items", "players")
+ZONES = ("board", "bench", "shop", "items", "players")   # zonas con salto (jump:)
+# Zonas de puntos con nombre y la capa en la que se navegan. Las capas "menu" y "augments"
+# se abren y cierran con un combo: así sus puntos nunca se mezclan con el tablero.
+NAMED_ZONES = {"shop_buttons": "game", "menu": "menu", "augments": "augments"}
+LAYERS = ("game", "menu", "augments")
 ZONE_NAMES_ES = {
     "board": "tablero", "bench": "banco", "shop": "tienda",
     "items": "objetos", "players": "jugadores",
+    "shop_buttons": "botones de tienda", "menu": "menú", "augments": "mejoras",
 }
-ASPECT = 16 / 9
+# En el menú conviven puntos de pantallas distintas (Play, modos, Aceptar), así que el vecino
+# por cercanía confunde: estos enlaces mandan y lo que falte se busca por cercanía.
+LINKS = {
+    ("menu", "play"): {"left": "normal", "up": "accept", "down": "cancel"},
+    ("menu", "accept"): {"down": "play", "right": "play", "left": "normal", "up": "normal"},
+    ("menu", "normal"): {"right": "ranked", "down": "double_up", "up": "back", "left": "back"},
+    ("menu", "ranked"): {"left": "normal", "down": "tockers_trials", "right": "play"},
+    ("menu", "double_up"): {"up": "normal", "right": "tockers_trials", "down": "play"},
+    ("menu", "tockers_trials"): {"up": "ranked", "left": "double_up", "right": "play", "down": "play"},
+    ("menu", "back"): {"down": "normal", "right": "normal"},
+    ("menu", "cancel"): {"right": "play", "up": "accept"},
+    # El botón de esconder las mejoras queda centrado abajo: se llega desde cualquier reroll.
+    ("augments", "reroll1"): {"down": "hide"},
+    ("augments", "reroll3"): {"down": "hide"},
+    ("augments", "hide"): {"up": "reroll2", "left": "reroll1", "right": "reroll3"},
+}
+ASPECT = 16 / 9            # relación de aspecto por defecto; el motor la ajusta a la ventana real del juego
+MAX_COUNT = 40             # casillas por fila o zona: más que esto es un archivo roto
 _DIRS = {"up": (0.0, -1.0), "down": (0.0, 1.0), "left": (-1.0, 0.0), "right": (1.0, 0.0)}
 LINE_TOLERANCE = 2.5   # misma fila/columna si el desvío es menor (unidades de %)
 CONE = 2.0             # desvío máximo permitido = avance * CONE
@@ -31,10 +53,15 @@ class Slot:
     index: int
     x: float
     y: float
+    name: str = ""          # en las zonas de puntos con nombre ("play", "card1"...)
+
+    @property
+    def layer(self) -> str:
+        return NAMED_ZONES.get(self.zone, "game")
 
     @property
     def label(self) -> str:
-        return f"{ZONE_NAMES_ES[self.zone]} {self.index + 1}"
+        return f"{ZONE_NAMES_ES[self.zone]} {self.name or self.index + 1}"
 
 
 def _line(first: list[float], last: list[float], count: int) -> list[tuple[float, float]]:
@@ -45,6 +72,12 @@ def _line(first: list[float], last: list[float], count: int) -> list[tuple[float
          first[1] + (last[1] - first[1]) * i / (count - 1))
         for i in range(count)
     ]
+
+
+def _count(v, where: str) -> int:
+    if isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= MAX_COUNT:
+        raise LayoutError(f"{where}: count tiene que ser un número entero entre 1 y {MAX_COUNT}")
+    return v
 
 
 def _pt(v, where: str) -> list[float]:
@@ -60,6 +93,8 @@ class Layout:
         if not slots:
             raise LayoutError("El layout no tiene casillas")
         self.slots = slots
+        self.aspect = ASPECT
+        self._layers: dict[str, Layout | None] = {}
         self._by_zone: dict[str, list[Slot]] = {}
         for s in slots:
             self._by_zone.setdefault(s.zone, []).append(s)
@@ -67,6 +102,16 @@ class Layout:
     # ---------- carga ----------
     @classmethod
     def from_dict(cls, data: dict) -> Layout:
+        """Arma el layout; cualquier dato roto termina en LayoutError, que la app ofrece restaurar."""
+        try:
+            return cls._parse(data)
+        except LayoutError:
+            raise
+        except (KeyError, TypeError, ValueError, AttributeError) as e:
+            raise LayoutError(f"layout.toml tiene un formato inválido ({type(e).__name__}: {e})") from e
+
+    @classmethod
+    def _parse(cls, data: dict) -> Layout:
         slots: list[Slot] = []
 
         def add(zone: str, pts: list[tuple[float, float]]) -> None:
@@ -76,26 +121,70 @@ class Layout:
         board = data.get("board", {}).get("rows", [])
         pts: list[tuple[float, float]] = []
         for r, row in enumerate(board):
+            if not isinstance(row, dict) or not {"first", "last", "count"} <= row.keys():
+                raise LayoutError(f"board.rows[{r}]: necesita first, last y count")
             pts += _line(_pt(row["first"], f"board.rows[{r}].first"),
-                         _pt(row["last"], f"board.rows[{r}].last"), int(row["count"]))
+                         _pt(row["last"], f"board.rows[{r}].last"), _count(row["count"], f"board.rows[{r}]"))
         add("board", pts)
 
         for zone in ("bench", "shop", "players", "items"):
             z = data.get(zone)
-            if z:
+            if z is not None and not isinstance(z, dict):
+                raise LayoutError(f"[{zone}]: se esperaba una sección con first, last y count")
+            if z and "first" in z:          # sin first: formato viejo de objetos (más abajo)
+                if not {"last", "count"} <= z.keys():
+                    raise LayoutError(f"[{zone}]: necesita first, last y count")
                 add(zone, _line(_pt(z["first"], f"{zone}.first"), _pt(z["last"], f"{zone}.last"),
-                                int(z["count"])))
+                                _count(z["count"], f"[{zone}]")))
 
         # Formato viejo (antes del cliente 18.6): objetos sueltos en la esquina, punto por punto.
         items = data.get("items", {}).get("points", [])
         if items and "first" not in data.get("items", {}):
             add("items", [tuple(_pt(p, f"items.points[{i}]")) for i, p in enumerate(items)])
+
+        for zone in NAMED_ZONES:
+            sec = data.get(zone, {})
+            if not isinstance(sec, dict):
+                raise LayoutError(f"[{zone}]: se esperaban puntos con nombre, como play = [x, y]")
+            for i, (name, v) in enumerate(sec.items()):
+                x, y = _pt(v, f"{zone}.{name}")
+                slots.append(Slot(zone, i, x, y, name))
         return cls(slots)
 
     @classmethod
-    def load(cls, path: Path) -> Layout:
+    def load(cls, path: Path, defaults: Path | None = None) -> Layout:
+        """Lee el layout. Las zonas con nombre que falten (archivos de versiones viejas) salen de fábrica."""
         with open(path, "rb") as f:
-            return cls.from_dict(tomllib.load(f))
+            data = tomllib.load(f)
+        if defaults is None:
+            from .paths import DEFAULTS
+            defaults = DEFAULTS / "layout.toml"
+        if Path(defaults).resolve() != Path(path).resolve() and Path(defaults).exists():
+            with open(defaults, "rb") as f:
+                factory = tomllib.load(f)
+            for zone in NAMED_ZONES:
+                if zone not in data and zone in factory:
+                    data[zone] = factory[zone]
+        return cls.from_dict(data)
+
+    def layer(self, name: str) -> Layout | None:
+        """Las casillas de una capa, navegables solo entre sí. None si no tiene ninguna."""
+        if name not in self._layers:
+            slots = [s for s in self.slots if s.layer == name]
+            self._layers[name] = Layout(slots) if slots else None
+            if self._layers[name] is not None:
+                self._layers[name].aspect = self.aspect
+        return self._layers[name]
+
+    def set_aspect(self, aspect: float) -> None:
+        """Ancho/alto real de la ventana del juego (16:10 en algunas portátiles, ultrawide...)."""
+        self.aspect = aspect
+        for sub in self._layers.values():
+            if sub is not None:
+                sub.set_aspect(aspect)
+
+    def named(self, zone: str, name: str) -> Slot | None:
+        return next((s for s in self.zone(zone) if s.name == name), None)
 
     # ---------- consultas ----------
     def zone(self, name: str) -> list[Slot]:
@@ -110,12 +199,12 @@ class Layout:
             return z[0]
         cx = sum(s.x for s in z) / len(z)
         cy = sum(s.y for s in z) / len(z)
-        return min(z, key=lambda s: math.hypot((s.x - cx) * ASPECT, s.y - cy))
+        return min(z, key=lambda s: math.hypot((s.x - cx) * self.aspect, s.y - cy))
 
     def nearest(self, x: float, y: float) -> tuple[Slot, float]:
         """Casilla más cercana a un punto (en %) y su distancia."""
-        best = min(self.slots, key=lambda s: math.hypot((s.x - x) * ASPECT, s.y - y))
-        return best, math.hypot((best.x - x) * ASPECT, best.y - y)
+        best = min(self.slots, key=lambda s: math.hypot((s.x - x) * self.aspect, s.y - y))
+        return best, math.hypot((best.x - x) * self.aspect, best.y - y)
 
     def neighbor(self, slot: Slot, direction: str) -> Slot | None:
         """La casilla más natural en esa dirección (como la navegación de una TV).
@@ -124,6 +213,11 @@ class Layout:
         un cono. Vertical: siempre por cono, así las filas hexagonales
         desfasadas del tablero no se saltean.
         """
+        link = LINKS.get((slot.zone, slot.name), {}).get(direction) if slot.name else None
+        if link:
+            target = self.named(slot.zone, link)
+            if target is not None:
+                return target
         dx, dy = _DIRS[direction]
         horizontal = dx != 0
         best: tuple[float, Slot] | None = None
@@ -131,7 +225,7 @@ class Layout:
         for s in self.slots:
             if s is slot:
                 continue
-            vx, vy = (s.x - slot.x) * ASPECT, s.y - slot.y
+            vx, vy = (s.x - slot.x) * self.aspect, s.y - slot.y
             along = vx * dx + vy * dy
             if along <= 0.5:
                 continue

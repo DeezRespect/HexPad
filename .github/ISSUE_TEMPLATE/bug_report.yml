@@ -1,0 +1,38 @@
+name: Bug report / Reportar un error
+description: Something doesn't work / Algo no funciona
+labels: [bug]
+body:
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics / Diagnóstico
+      description: Click "Copy diagnostics" at the bottom of HexPad and paste it here / Tocá "Copiar diagnóstico" abajo de todo en HexPad y pegalo acá
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: screen
+    attributes:
+      label: Window mode / Modo de ventana
+      placeholder: "Fullscreen, Borderless, Windowed"
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened? / ¿Qué pasó?
+      description: What you expected vs. what happened / Qué esperabas y qué pasó
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / Pasos para que vuelva a pasar
+      placeholder: |
+        1. Open TFT in borderless
+        2. Press L1 + D-pad up
+        3. ...
+  - type: textarea
+    id: log
+    attributes:
+      label: Log (optional / opcional)
+      description: Attach hexpad.log ("Open settings folder"). It may include the titles of your open windows / Adjuntá hexpad.log ("Abrir carpeta de ajustes"). Puede incluir los títulos de tus ventanas abiertas
+      render: text

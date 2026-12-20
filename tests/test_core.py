@@ -481,6 +481,21 @@ def test_old_layout_file_gets_named_zones_from_defaults(tmp_path):
     assert old.read_bytes() == before                                # se completa en memoria, el archivo no se toca
 
 
+def test_partial_named_zone_gets_missing_points_by_key(tmp_path):
+    """Un punto nuevo de fábrica (p. ej. tras un parche) llega aunque el usuario ya tenga la zona."""
+    text = (DEFAULTS / "layout.toml").read_text(encoding="utf-8")
+    head, tail = text.split("[menu]")
+    rest = tail.split("\n[", 1)[1]                                  # lo que viene después de [menu]
+    p = tmp_path / "layout.toml"
+    p.write_text(head + "[menu]\naccept = [51.0, 66.0]\n\n[" + rest, encoding="utf-8")
+    before = p.read_bytes()
+    lay = Layout.load(p)
+    acc = lay.named("menu", "accept")
+    assert (acc.x, acc.y) == (51.0, 66.0)                            # lo del usuario manda
+    assert lay.named("menu", "cancel") is not None and lay.named("menu", "play") is not None
+    assert p.read_bytes() == before
+
+
 def test_custom_named_zones_survive_calibration():
     import tomllib
 
@@ -537,6 +552,17 @@ def test_menu_shortcut_clicks_only_after_the_cursor_arrives(cfg, full_layout):
     be.mouse = lambda b, down: clicked_at.append(be.cursor) or real_mouse(b, down)
     tap(eng, pad, {"Y"}, t)
     assert clicked_at and all(abs(x - accept[0]) <= 1 and abs(y - accept[1]) <= 1 for x, y in clicked_at)
+
+
+def test_opening_another_layer_drops_a_pending_shortcut_click(cfg, full_layout):
+    be, pad = FakeBackend(), FakePad()
+    eng = Engine(cfg, full_layout, pad, be)
+    t = tap(eng, pad, {"LB", "START"}, 0)
+    # △ y enseguida L1+✕, antes de que el cursor llegue a Aceptar
+    run(eng, pad, [({"Y"}, (0, 0)), (set(), (0, 0)), ({"LB", "A"}, (0, 0)), (set(), (0, 0))]
+        + [(set(), (0, 0))] * 40, t)
+    assert eng.layer == "augments"
+    assert not [e for e in be.log if e[0] == "mouse"]               # el clic de la capa anterior no se dispara
 
 
 def test_lb_combos_keep_working_inside_the_menu_layer(cfg, full_layout):
@@ -714,3 +740,81 @@ def test_navigation_uses_the_real_aspect_ratio(cfg, full_layout):
     run(eng, pad, [(set(), (0, 0))] * 3, 2.0)
     assert abs(full_layout.aspect - 1.6) < 1e-6
     assert abs(full_layout.layer("augments").aspect - 1.6) < 1e-6  # también las capas
+
+
+def test_update_file_retries_when_windows_locks_the_file(tmp_path, monkeypatch):
+    """En Windows os.replace falla si otro hilo tiene el archivo abierto; se reintenta."""
+    import os
+
+    from hexpad import config as config_mod
+    path = tmp_path / "config.toml"
+    path.write_text('[general]\nlanguage = "es"\n', encoding="utf-8")
+    real, calls = os.replace, []
+
+    def flaky(src, dst):
+        calls.append(1)
+        if len(calls) < 3:
+            raise PermissionError(5, "Access is denied")
+        real(src, dst)
+
+    monkeypatch.setattr(config_mod.os, "replace", flaky)
+    monkeypatch.setattr(config_mod.time, "sleep", lambda s: None)
+    config_mod.update_file(path, "general", "language", "en")
+    assert len(calls) == 3 and 'language = "en"' in path.read_text(encoding="utf-8")
+
+    calls.clear()
+    monkeypatch.setattr(config_mod.os, "replace", lambda s, d: (_ for _ in ()).throw(PermissionError(5, "x")))
+    with pytest.raises(PermissionError):
+        config_mod.update_file(path, "general", "language", "es")
+
+
+# ---------- aviso de versión nueva ----------
+def _release(tag, exe=True, **extra):
+    assets = [{"name": f"HexPad-Setup-{tag.lstrip('v')}.exe"}] if exe else []
+    return {"tag_name": tag, "assets": assets + [{"name": "SHA256SUMS.txt"}], **extra}
+
+
+def test_parse_version():
+    from hexpad.updates import parse_version
+    assert parse_version("v1.2.3") == (1, 2, 3) and parse_version("1.10.0") == (1, 10, 0)
+    assert parse_version("1.2") is None and parse_version("v1.2.3-beta") is None and parse_version(None) is None
+
+
+def test_update_check_only_reports_newer_releases_with_an_installer():
+    from hexpad.updates import DOWNLOAD_URL, check
+    assert check("1.1.1", fetch=lambda u: _release("v1.2.0")) == {"version": "1.2.0", "url": DOWNLOAD_URL}
+    assert check("1.1.1", fetch=lambda u: _release("v1.10.0"))["version"] == "1.10.0"   # no compara texto
+    assert check("1.1.1", fetch=lambda u: _release("v1.1.1")) is None
+    assert check("1.2.0", fetch=lambda u: _release("v1.1.9")) is None
+    assert check("1.1.1", fetch=lambda u: _release("v1.2.0", exe=False)) is None   # Actions todavía compilando
+    assert check("1.1.1", fetch=lambda u: _release("v1.2.0", prerelease=True)) is None
+    assert check("1.1.1", fetch=lambda u: _release("v1.2.0", html_url="https://evil.example")) == {
+        "version": "1.2.0", "url": DOWNLOAD_URL}                    # nunca abre una URL de la respuesta
+
+
+@pytest.mark.parametrize("bad", [None, [], "texto", {"tag_name": 5}, {"assets": "x", "tag_name": "v9.0.0"}])
+def test_update_check_never_breaks_on_odd_answers(bad):
+    from hexpad.updates import check
+    assert check("1.1.1", fetch=lambda u: bad) is None
+
+
+def test_update_check_survives_no_internet():
+    from hexpad.updates import UpdateChecker, check
+
+    def offline(url):
+        raise OSError("sin internet")
+    assert check("1.1.1", fetch=offline) is None
+    uc = UpdateChecker(fetch=lambda u: _release("v99.0.0"))
+    uc.start()
+    uc.start()                                                      # una sola consulta
+    assert uc.done.wait(2) and uc.result["version"] == "99.0.0"
+
+
+def test_check_updates_setting_defaults_on_and_old_configs_get_it(tmp_path):
+    from hexpad import config as config_mod
+    assert config_mod.load(DEFAULTS / "config.toml").check_updates is True
+    text = "\n".join(line for line in (DEFAULTS / "config.toml").read_text(encoding="utf-8").splitlines()
+                     if "check_updates" not in line)
+    p = tmp_path / "config.toml"
+    p.write_text(text, encoding="utf-8")
+    assert config_mod.load(p).check_updates is True

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.0
+
+- **New version banner:** when HexPad opens it asks GitHub for the latest release (one request, nothing about you is sent). If there's a newer one with its installer ready, a banner links to the download page. HexPad never downloads or installs anything by itself. Turn it off with *Tell me when there's a new version* in Settings.
+- Fixed: when a future update adds a new point to the menu or augments layer, it now reaches people who already have that layer in their `layout.toml`. Before, only completely missing layers were filled in. Your own points still win, and the file isn't modified.
+- Fixed: opening another layer while a shortcut (Accept, Cancel queue) was still on its way could fire that click in the new layer.
+- Fixed: the internal pause command could stop the background service if Windows rejected releasing a key.
+- Fixed: if Windows can't create the single-instance lock, HexPad says so in the log and keeps working.
+- Closing the slot overlay uses the same typed Windows calls as the rest of the overlay.
+- The release workflow can publish each new version to winget automatically (see docs/RELEASING.md).
+- README: Y/△ and X/□ keep buying XP and rerolling inside the augments layer; updated project structure. Lighter demo GIF.
+
 ## 1.1.0
 
 - **Menu layer** (LB/L1 + Menu/Options): slots for Play/Start/Play again, the four game modes, Accept, Cancel queue and Back. Queue up and accept a match without touching the mouse. Picking a mode sends the cursor back to Start. Inside the layer, Y/△ accepts the match in one press and X/□ cancels the queue.
@@ -28,6 +39,7 @@
 - The overlay frees every Windows drawing resource even if something fails halfway. Process names are cached for 5 seconds only, since Windows reuses process IDs. Fonts are loaded once.
 - App: the "Detect window" countdown can't be started twice, the controls diagram redraws on any change, and the window checks status less often while hidden in the tray.
 - README: the Vanguard FAQ comes first and lists every Windows function HexPad uses. New issue templates for bugs, slots after a patch and controller reports.
+- Fixed: changing a setting could fail on Windows if the settings file was being read at that same moment. It now retries for a moment.
 
 ## 1.0.0 — 2026-12-08
 

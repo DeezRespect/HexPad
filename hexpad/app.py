@@ -98,6 +98,7 @@ class Api:
         self._tray = None
         self._quitting = False
         self._notified = False
+        self.updates = None          # UpdateChecker, lo arma run_app
 
     # ---------- lectura ----------
     def config(self) -> dict:
@@ -126,7 +127,7 @@ class Api:
             "settings": {
                 "speed": c.max_speed, "curve": c.curve, "deadzone": c.deadzone,
                 "rumble": cfg.rumble, "focus": cfg.only_when_focused, "mouse_mode": c.mode, "theme": cfg.theme,
-                "tray": cfg.close_to_tray, "drag": cfg.drag_toggle,
+                "tray": cfg.close_to_tray, "drag": cfg.drag_toggle, "updates": cfg.check_updates,
             },
             "themes": list(config_mod.THEMES),
             "sliders": {k: {"min": v[2], "max": v[3], "step": v[4]} for k, v in SLIDERS.items()},
@@ -162,6 +163,8 @@ class Api:
             "pad": None if p is None else {
                 "buttons": sorted(p.buttons), "left": list(p.left), "right": list(p.right), "lt": p.lt, "rt": p.rt},
             "overlay": self._overlay is not None and self._overlay.is_alive(),
+            "update": (self.updates.result if self.updates is not None and self._service.cfg.check_updates
+                       else None),
         }
 
     # ---------- acciones ----------
@@ -237,11 +240,13 @@ class Api:
             section, key = {"rumble": ("general", "rumble"), "focus": ("general", "only_when_focused"),
                             "mouse_mode": ("cursor", "mode"), "language": ("general", "language"),
                             "theme": ("general", "theme"), "tray": ("general", "close_to_tray"),
-                            "drag": ("general", "drag_toggle")}[name]
+                            "drag": ("general", "drag_toggle"), "updates": ("general", "check_updates")}[name]
         config_mod.update_file(self._files.config, section, key, value)
         if name == "language":
             set_language(value)
         self._reload_now()
+        if name == "updates" and value and self.updates is not None:
+            self.updates.start()           # recién activado: buscar ahora (si ya buscó, no repite)
 
     def _reload_now(self) -> None:
         """Recarga ya en este hilo (para que config() devuelva lo nuevo) y avisa al servicio."""
@@ -316,7 +321,8 @@ class Api:
         open_path(self._files.root)
 
     def open_url(self, which: str) -> None:
-        url = {"repo": REPO_URL, "donate": DONATE_URL}.get(which)
+        from .updates import DOWNLOAD_URL
+        url = {"repo": REPO_URL, "donate": DONATE_URL, "update": DOWNLOAD_URL}.get(which)
         if url:
             webbrowser.open(url)
 
@@ -382,7 +388,11 @@ def _single_instance() -> bool:
     kernel32.CreateMutexW.restype = wintypes.HANDLE
     kernel32.CreateMutexW.argtypes = (wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR)
     _mutex = kernel32.CreateMutexW(None, False, "Local\\HexPad.SingleInstance")
-    return ctypes.get_last_error() != 183  # ERROR_ALREADY_EXISTS
+    err = ctypes.get_last_error()
+    if not _mutex:                         # falló por otro motivo: no hay forma de saberlo, seguimos
+        log.warning("No pude crear el mutex de instancia única (error %s)", err)
+        return True
+    return err != 183  # ERROR_ALREADY_EXISTS
 
 
 def window_size(work_height: int | None) -> tuple[tuple[int, int], tuple[int, int]]:
@@ -488,6 +498,10 @@ def run_app(files: UserFiles | None = None, service_factory=Service) -> int:
 
     import webview
     api = Api(files, service)
+    from .updates import UpdateChecker
+    api.updates = UpdateChecker()
+    if service.cfg.check_updates:
+        api.updates.start()
     (width, height), min_size = window_size(_work_area_height())
     window = webview.create_window(
         "HexPad", url=str(UI_DIR / "index.html"), js_api=api, width=width, height=height, min_size=min_size,

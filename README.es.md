@@ -9,7 +9,7 @@ Xbox · PlayStation · Switch Pro · genéricos. Sin drivers, sin scripts, sin i
 <p align="center"><a href="README.md">🇺🇸 Read in English</a></p>
 
 <p align="center">
-  <img src="docs/hexpad-demo.gif" width="760" alt="HexPad en acción: saltos con el D-pad, mover unidades, mejoras y aceptar partida">
+  <img src="docs/hexpad-demo.gif" width="600" alt="HexPad en acción: saltos con el D-pad, mover unidades, mejoras y aceptar partida">
 </p>
 
 <p align="center">
@@ -66,7 +66,7 @@ Los nombres se adaptan a tu control: HexPad detecta si es de Xbox, PlayStation o
 
 **Capas de menú y de mejoras.** Algunas pantallas aparecen encima del tablero, así que tienen sus propias casillas, que solo existen mientras la capa está abierta. Adentro, el D-pad solo se mueve entre esas casillas, A hace clic y B la cierra sin hacer clic.
 - **Capa de menú:** el botón principal de abajo a la derecha (Play, Start, Play again), los cuatro modos, Aceptar, Cancelar cola y la flecha de volver. Desde Play, ← va a los modos. Al elegir un modo el cursor vuelve solo a Start. Atajos: **Y / △ acepta la partida** (y cierra la capa) y **X / □ cancela la cola**. Si mientras esperás pasás a otra ventana, la capa sigue abierta.
-- **Capa de mejoras:** las tres cartas, sus botones de reroll y el botón que las esconde para ver el tablero. El reroll deja la capa abierta; al elegir una carta se cierra y el cursor vuelve a donde estaba.
+- **Capa de mejoras:** las tres cartas, sus botones de reroll y el botón que las esconde para ver el tablero. El reroll deja la capa abierta; al elegir una carta se cierra y el cursor vuelve a donde estaba. Adentro de esta capa △ / Y y □ / X siguen siendo Comprar XP y Rerollear la tienda, así que gastan oro.
 - HexPad no lee la pantalla, así que nunca abre una capa solo. Si se vence el tiempo de las mejoras, cerrá la capa con B o con el mismo combo.
 
 **Jugadas comunes**
@@ -113,6 +113,8 @@ Todos los botones se pueden cambiar en `config.toml` (botón **Abrir carpeta de 
 ### Todo lo demás
 
 **¿Puedo arrastrar sin mantener el gatillo?** Sí. Activá **Arrastrar sin mantener el gatillo derecho** en Ajustes: un toque en RT/R2 agarra la unidad y otro toque la suelta.
+
+**¿HexPad se conecta a internet?** Solo para buscar actualizaciones: al abrirse le pregunta a GitHub una vez cuál es la última versión. Si hay una más nueva, aparece un cartel con el link a la página de descargas; HexPad nunca descarga ni instala nada por su cuenta. No se manda nada sobre vos ni tus partidas. Se apaga con **Avisar cuando haya una versión nueva** en Ajustes.
 
 **¿Cómo reporto un error?** Tocá **Copiar diagnóstico** abajo de todo en la app y pegá el texto en un [issue de GitHub](https://github.com/DeezRespect/hexpad/issues/new/choose). Incluye tu versión de HexPad y de Windows, el control, el tamaño de la ventana del juego, los ajustes y las casillas. No incluye tu log ni los títulos de otras ventanas.
 

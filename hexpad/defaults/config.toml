@@ -18,6 +18,7 @@ theme = "hextech"               # hextech | gold | arcane
 close_to_tray = true            # al cerrar la ventana, HexPad sigue en la bandeja (junto al reloj)
 rumble = true                   # vibración al cambiar de zona / llegar a un tope
 drag_toggle = false             # RT/R2: un toque agarra y otro suelta, sin mantener el gatillo
+check_updates = true            # al abrir, avisar si hay una versión nueva (una consulta a GitHub, sin datos tuyos)
 snap_radius = 4.0               # si el cursor está más lejos que esto de una casilla, la cruceta primero "engancha"
 
 [cursor]

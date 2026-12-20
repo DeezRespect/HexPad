@@ -1,5 +1,5 @@
 # Al subir un tag vX.Y.Z se compila en Windows y se publica un Release con:
-#   - HexPad-Setup-X.Y.Z.exe   (instalador, no pide administrador)
+#   - HexPad-Setup-X.Y.Z.exe   (instalador, pide administrador: instala en Archivos de programa)
 #   - HexPad-X.Y.Z-portable.zip (descomprimir y usar, sin instalar)
 name: Release
 
@@ -80,3 +80,21 @@ jobs:
             dist/HexPad-Setup-*.exe
             dist/HexPad-*-portable.zip
             dist/SHA256SUMS.txt
+
+  # Manda la versión nueva a winget (microsoft/winget-pkgs) cuando el release ya tiene el instalador.
+  # Queda apagado hasta que exista el secreto WINGET_TOKEN: ver docs/RELEASING.md, sección winget.
+  winget:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: windows-latest
+    env:
+      WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+    steps:
+      - name: Publicar en winget
+        if: env.WINGET_TOKEN != ''
+        uses: vedantmgoyal9/winget-releaser@main
+        with:
+          identifier: DeezRespect.HexPad
+          installers-regex: 'HexPad-Setup-.*\.exe$'
+          release-tag: ${{ github.ref_name }}
+          token: ${{ secrets.WINGET_TOKEN }}

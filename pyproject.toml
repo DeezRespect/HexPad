@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hexpad"
-version = "1.1.0"
+version = "1.2.0"
 description = "Play Teamfight Tactics on PC with a controller"
 readme = "README.md"
 license = { text = "GPL-3.0-or-later" }

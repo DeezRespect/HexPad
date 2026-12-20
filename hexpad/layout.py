@@ -153,7 +153,8 @@ class Layout:
 
     @classmethod
     def load(cls, path: Path, defaults: Path | None = None) -> Layout:
-        """Lee el layout. Las zonas con nombre que falten (archivos de versiones viejas) salen de fábrica."""
+        """Lee el layout. Las zonas con nombre que falten, o puntos que falten dentro de ellas
+        (archivos de versiones viejas), salen de fábrica. El archivo del usuario no se toca."""
         with open(path, "rb") as f:
             data = tomllib.load(f)
         if defaults is None:
@@ -163,8 +164,12 @@ class Layout:
             with open(defaults, "rb") as f:
                 factory = tomllib.load(f)
             for zone in NAMED_ZONES:
-                if zone not in data and zone in factory:
-                    data[zone] = factory[zone]
+                if not isinstance(factory.get(zone), dict):
+                    continue
+                if not isinstance(data.get(zone), dict):
+                    data[zone] = dict(factory[zone])
+                else:   # por clave: un punto nuevo de fábrica llega aunque la zona ya exista
+                    data[zone] = {**factory[zone], **data[zone]}
         return cls.from_dict(data)
 
     def layer(self, name: str) -> Layout | None:

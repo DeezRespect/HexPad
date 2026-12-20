@@ -184,6 +184,15 @@ def test_api_config_and_status_are_json(files):
         api.set_setting("language", "es")
         api.set_setting("theme", "arcane")
         assert api.config()["settings"]["theme"] == "arcane"
+
+        from hexpad.updates import UpdateChecker
+        assert st["update"] is None                                  # sin chequeo armado, sin cartel
+        api.updates = UpdateChecker(fetch=lambda u: {"tag_name": "v99.0.0", "assets": [{"name": "x.exe"}]})
+        api.set_setting("updates", False)
+        api.set_setting("updates", True)                             # activarlo busca en el momento
+        assert api.updates.done.wait(2) and api.status()["update"]["version"] == "99.0.0"
+        api.set_setting("updates", False)
+        assert api.status()["update"] is None and api.config()["settings"]["updates"] is False
     finally:
         svc.stop()
 
@@ -621,7 +630,7 @@ def test_commands_survive_a_rejected_release(files):
         pad.set({"X"})                                              # tecla apretada
         assert wait(lambda: ("key", "d", True) in be.log)
         be.blocked = True
-        for cmd in ("calibrate", "play", "padtest", "play", "reload"):   # todos sueltan teclas
+        for cmd in ("pause", "pause", "calibrate", "play", "padtest", "play", "reload"):   # todos sueltan teclas
             svc.send(cmd)
             assert ticks_pass(svc, 5)
             assert svc.status.running, cmd                          # el servicio sigue vivo

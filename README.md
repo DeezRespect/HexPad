@@ -17,7 +17,7 @@ Xbox · PlayStation · Switch Pro · generic. No drivers, no scripts, no Python.
 <p align="center"><a href="README.es.md">🇦🇷 Leer en español</a></p>
 
 <p align="center">
-  <img src="docs/hexpad-demo.gif" width="760" alt="HexPad in action: D-pad slot jumps, dragging units, augments and accepting a match">
+  <img src="docs/hexpad-demo.gif" width="600" alt="HexPad in action: D-pad slot jumps, dragging units, augments and accepting a match">
 </p>
 
 <p align="center">
@@ -74,7 +74,7 @@ Button names follow your controller: HexPad detects whether it's Xbox, PlayStati
 
 **Menu and augments layers.** Some screens sit on top of the board, so they get their own slots that only exist while the layer is open. Inside a layer the D-pad only moves between its slots, A clicks and B closes it without clicking.
 - **Menu layer:** the main button in the bottom-right corner (Play, Start, Play again), the four game modes, Accept, Cancel queue and the back arrow. From Play, ← goes to the modes. Picking a mode sends the cursor back to Start. Shortcuts: **Y / △ accepts the match** (and closes the layer) and **X / □ cancels the queue**. The layer stays open if you switch to another window while you wait.
-- **Augments layer:** the three cards, their reroll buttons and the button that hides them to look at the board. Rerolling keeps the layer open; picking a card closes it and puts the cursor back where it was.
+- **Augments layer:** the three cards, their reroll buttons and the button that hides them to look at the board. Rerolling keeps the layer open; picking a card closes it and puts the cursor back where it was. Inside this layer △ / Y and □ / X keep their normal actions (Buy XP and Reroll the shop), so they spend gold.
 - HexPad doesn't read the screen, so it never opens a layer by itself. If the augment timer runs out, close the layer with B or the same combo.
 
 **Common moves**
@@ -122,6 +122,8 @@ Last tested with the live client: December 2026.
 
 **Can I drag without holding the trigger?** Yes. Turn on **Drag without holding the right trigger** in Settings: one tap on RT/R2 picks the unit up, another tap drops it.
 
+**Does HexPad connect to the internet?** Only to check for updates: when it opens, it asks GitHub for the latest release number, once. If there's a newer version, a banner links to the download page; HexPad never downloads or installs anything by itself. Nothing about you or your games is sent. Turn it off with **Tell me when there's a new version** in Settings.
+
 **How do I report a bug?** Click **Copy diagnostics** at the bottom of the app and paste the text in a [GitHub issue](https://github.com/DeezRespect/hexpad/issues/new/choose). It includes your HexPad version, Windows version, controller, game window size, settings and slot layout. It doesn't include your log or other windows' titles.
 
 **The slots are off after a TFT patch.** Run **Calibrate slots** again. If the defaults are off for everyone, open a ["slots are off after a patch" issue](https://github.com/DeezRespect/hexpad/issues/new/choose) with a screenshot and your diagnostics.
@@ -148,17 +150,24 @@ Releases are fully automated: push a tag like `v1.0.0` and GitHub Actions runs t
 
 ```
 hexpad/
-  app.py        main window (WebView2 via pywebview) + bridge to Python
-  ui/           interface: HTML, CSS, SVG controller diagram
-  overlay.py    anti-aliased slot overlay (per-pixel alpha layered window)
-  service.py    background thread: controller → game
-  engine.py     input loop, focus, pause, navigation
-  bindings.py   buttons → actions, modifier layer, hold & repeat
-  layout.py     slot grid + spatial navigation
-  cursor.py     analog cursor, glide between slots
-  calibrate.py  guided calibration (state machine)
-  gamepad.py    SDL2 via pygame-ce
-  winapi.py     SendInput, game window, DPI
+  app.py           main window (WebView2 via pywebview) + bridge to Python
+  cli.py           command line: play, calibrate, pad-test without the window
+  ui/              interface: HTML, CSS, SVG controller diagram
+  overlay.py       anti-aliased slot overlay (per-pixel alpha layered window)
+  service.py       background thread: controller → game
+  engine.py        input loop, focus, pause, layers, navigation
+  bindings.py      buttons → actions, modifier layer, hold & repeat
+  config.py        config.toml: load, validate, save without losing comments
+  layout.py        slots, layers (game / menu / augments) + spatial navigation
+  cursor.py        analog cursor, glide between slots
+  calibrate.py     guided calibration (state machine)
+  gamepad.py       SDL2 via pygame-ce
+  winapi.py        SendInput, game window, DPI
+  window_match.py  finds the TFT window by process and title
+  updates.py       "new version" banner: asks GitHub for the latest release
+  i18n.py          English / Spanish texts
+  paths.py         where settings and logs live
+  defaults/        factory config.toml and layout.toml
 ```
 
 ## Support the project

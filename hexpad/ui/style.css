@@ -139,6 +139,11 @@ h2.big::before { display: none; }
   background: linear-gradient(90deg, rgba(255, 92, 108, .18), rgba(255, 92, 108, .05)) padding-box,
     linear-gradient(90deg, var(--red), transparent) border-box; }
 .banner-text { flex: 1; font-weight: 600; font-size: 14px; }
+.banner.update { background: linear-gradient(90deg, color-mix(in srgb, var(--gold) 20%, var(--card-solid)), var(--card-solid)) padding-box,
+    linear-gradient(90deg, var(--gold), transparent) border-box; }
+.banner .btn { padding: 8px 14px; font-size: 13px; }
+.banner .x { background: none; border: 0; color: var(--muted, #8a94a6); font-size: 14px; padding: 4px 6px; cursor: pointer; }
+.banner .x:hover { color: var(--gold-2); }
 
 /* ---------- botones (biselados, como el cliente) ---------- */
 .btn { padding: 10px 20px; font-weight: 600; font-size: 14px; transition: .15s;

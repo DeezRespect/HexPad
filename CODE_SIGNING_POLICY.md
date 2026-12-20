@@ -29,6 +29,6 @@ Every signing request is approved manually. All team members use multi-factor au
 
 ## Privacy
 
-This program will not transfer any information to other networked systems unless specifically requested by the user.
+Apart from an update check (one request to the GitHub API when the app opens, to read the latest release number; it can be turned off in Settings), this program will not transfer any information to other networked systems unless specifically requested by the user.
 HexPad has no telemetry and no accounts. It only opens a web page (GitHub or Ko-fi) when you click those links.
 Settings and logs stay on your computer, in `%APPDATA%\HexPad`.

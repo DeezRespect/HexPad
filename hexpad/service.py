@@ -222,7 +222,11 @@ class Service:
                             pending_ev = ev
                         continue
                     if cmd == "pause":
-                        engine.toggle_pause()
+                        try:
+                            engine.toggle_pause()
+                        except OSError as e:      # pausar suelta todo: un rechazo no tira el servicio
+                            log.warning("No pude soltar las teclas: %s", e)
+                            blocked, err = True, t("err.input_blocked")
                     elif cmd == "calibrate":
                         if not self._release(engine):
                             blocked, err = True, t("err.input_blocked")

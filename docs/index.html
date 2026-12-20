@@ -1,0 +1,712 @@
+<!doctype html>
+<html lang="es" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HexPad - Jugá Teamfight Tactics con joystick</title>
+<meta name="description" content="Jugá Teamfight Tactics en PC con joystick. Sin drivers, sin scripts, sin instalar Python. Código abierto y gratis.">
+<meta property="og:title" content="HexPad - Jugá Teamfight Tactics con joystick">
+<meta property="og:description" content="Sin drivers, sin setup. Código abierto y gratis.">
+<!-- Si cambiás de dominio, cambiá estas URL (tienen que ser completas) -->
+<meta property="og:image" content="https://deezrespect.github.io/HexPad/img/og.jpg">
+<meta property="og:url" content="https://deezrespect.github.io/HexPad/">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="es_AR">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://deezrespect.github.io/HexPad/img/og.jpg">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="icon" href="img/icon.png">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400..900&family=Figtree:wght@300..900&display=swap" rel="stylesheet">
+<!-- Analytics: pegá acá el snippet de Cloudflare Web Analytics cuando crees la cuenta -->
+<style>
+:root{
+  --brand:#c8aa6e; --brand-2:#f0e6d2; --teal:#0ac8b9; --bg:#0a0a0a; --fg:#fafafa;
+  --border:#262626; --muted:#737373; --radius:.625rem; --header:80px;
+  --n600:#525252; --n800:#262626; --n900:#141414; --n950:#0a0a0a;
+  --warn:#edb200; --ok:#00c758;
+  /* patrón de hexágonos (propio) */
+  --hex:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='97' viewBox='0 0 56 97'%3E%3Cpath d='M28 1 55 16.5v31L28 63 1 47.5v-31Z M28 63v34 M1 16.5 0 16 M55 16.5 56 16' fill='none' stroke='%23c8aa6e' stroke-opacity='.07'/%3E%3C/svg%3E");
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{
+  background:var(--bg); color:var(--fg); -webkit-font-smoothing:antialiased;
+  font-family:Figtree,Arial,Helvetica,sans-serif;
+  padding-top:calc(var(--header) + 32px);
+}
+img,video{display:block;max-width:100%}
+a{color:inherit;text-decoration:none}
+h1,h2,h3,h4{font-family:Cinzel,Georgia,serif;letter-spacing:.01em}
+.wrap{width:100%;max-width:1536px;margin-inline:auto;padding-inline:1rem}
+
+header{
+  position:fixed;inset:0 0 auto;z-index:50;height:var(--header);
+  background:#000;border-bottom:1px solid var(--n800);transition:background .3s;
+}
+header .bar{height:100%;display:flex;align-items:center;justify-content:space-between;gap:1rem}
+.logo{display:flex;align-items:center;gap:.6rem;color:var(--brand);font-weight:700;font-size:1.15rem;font-family:Cinzel,Georgia,serif}
+.logo img{width:34px;height:34px}
+nav.links{display:none;gap:2rem;font-weight:500;font-size:.95rem}
+nav.links a:hover{color:var(--brand);transition:color .3s}
+.right{display:flex;align-items:center;gap:.5rem}
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:.5rem;
+  background:rgb(200 170 110 / .95);color:#0a0a0a;font-weight:700;border:0;
+  border-radius:var(--radius);padding:0 1.1rem;height:2.75rem;cursor:pointer;
+  transition:background .3s,transform .15s;white-space:nowrap;
+}
+.btn:hover{background:var(--brand)}
+.btn:active{transform:translateY(1px)}
+.btn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.btn.lg{height:3.25rem;padding:0 1.4rem;font-size:1.05rem}
+.btn.ghost{background:transparent;color:var(--fg);border:1px solid var(--n800);font-weight:500}
+.btn.ghost:hover{border-color:var(--brand);color:var(--brand)}
+select.lang{height:2.75rem;padding:0 .6rem;border-radius:var(--radius);background:transparent;color:var(--fg);
+  border:1px solid var(--n800);font:600 .9rem Figtree,Arial,sans-serif;cursor:pointer}
+select.lang:hover{border-color:var(--brand)}
+select.lang option{background:#111;color:var(--fg)}
+:lang(zh) body,:lang(zh) h1,:lang(zh) h2,:lang(zh) h3,:lang(zh) h4{font-family:"Noto Sans SC","Noto Sans CJK SC","PingFang SC","Microsoft YaHei",Figtree,sans-serif}
+:lang(ko) body,:lang(ko) h1,:lang(ko) h2,:lang(ko) h3,:lang(ko) h4{font-family:"Noto Sans KR","Noto Sans CJK KR","Malgun Gothic","Apple SD Gothic Neo",Figtree,sans-serif}
+:lang(zh) h1,:lang(ko) h1,:lang(zh) h2,:lang(ko) h2{font-weight:800;letter-spacing:0}
+:lang(ko) body{word-break:keep-all}
+.burger{display:grid;place-items:center;background:none;border:0;color:inherit;padding:.5rem;cursor:pointer}
+#mobile{display:none;flex-direction:column;gap:.75rem;padding:1rem;background:#000;border-bottom:1px solid var(--n800)}
+#mobile.open{display:flex}
+
+/* hero */
+.hero{overflow:hidden;position:relative;padding-bottom:4rem}
+.hero::before{content:"";position:absolute;inset:-2rem 0 0;background:var(--hex);opacity:.9;
+  -webkit-mask-image:radial-gradient(ellipse at 20% 40%,#000,#0000 70%);mask-image:radial-gradient(ellipse at 20% 40%,#000,#0000 70%);pointer-events:none}
+.hero .in{position:relative;display:flex;gap:3rem;align-items:stretch}
+.hero .copy{max-width:42rem;display:flex;flex-direction:column;justify-content:center}
+.tagline{display:flex;align-items:center;gap:.5rem;color:var(--muted);font-weight:500;font-size:.95rem}
+.tagline .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 10px var(--ok)}
+h1{margin-top:1rem;font-size:3rem;line-height:1.1;font-weight:700}
+h1 .brand{color:var(--brand)}
+.hero p.lead{margin-top:1.5rem;font-size:1.125rem;color:#a3a3a3;max-width:34rem;line-height:1.55}
+.actions{display:flex;flex-wrap:wrap;gap:.75rem;margin-top:2rem}
+.alt{margin-top:.9rem;font-size:.9rem;color:var(--muted)}
+.alt a{color:#bdbdbd;text-decoration:underline;text-underline-offset:3px}
+.alt a:hover{color:var(--brand)}
+.proof{display:flex;flex-wrap:wrap;align-items:center;gap:1rem;margin-top:1.75rem;color:var(--n600);font-weight:500;font-size:.95rem}
+.proof .div{width:2px;height:20px;border-radius:2px;background:var(--n800)}
+.hero .art{flex:1;margin-right:-25%;min-width:0;position:relative}
+.hero .art video{width:100%;height:100%;object-fit:cover;object-position:left;border-radius:.6rem;
+  border:1px solid #2b2519;box-shadow:0 30px 80px -30px rgb(200 170 110 / .35)}
+
+/* títulos de sección */
+h2{font-size:2.25rem;font-weight:700;text-align:center}
+.eyebrow{display:flex;justify-content:center;margin-bottom:1rem}
+.eyebrow svg{width:26px;height:30px}
+.sub{color:var(--brand);text-align:center;font-size:1.1rem;margin-top:1rem;max-width:44rem;margin-inline:auto;line-height:1.5}
+section.band{background:var(--n900);padding:5rem 1rem;position:relative}
+section.band::before{content:"";position:absolute;inset:0;background:var(--hex);pointer-events:none;
+  -webkit-mask-image:linear-gradient(#000,#0000 60%);mask-image:linear-gradient(#000,#0000 60%)}
+section.band>*{position:relative}
+
+/* bloque Windows */
+.warnband{padding:3.5rem 1rem;background:#12100c}
+.warnbox{max-width:60rem;margin:auto;border:1px solid #3a3223;background:#1a1710;border-radius:.75rem;padding:1.75rem}
+.warnbox h3{color:var(--warn);font-size:1.3rem;display:flex;align-items:center;gap:.6rem}
+.warnbox h3 svg{width:22px;height:22px;fill:var(--warn);flex-shrink:0}
+.warnbox p{margin-top:1rem;color:#c9c2b4;font-size:.98rem;line-height:1.6}
+.warnbox .split2{display:grid;gap:1rem;margin-top:1.25rem}
+.warnbox .mini{background:#0f0d09;border:1px solid #2b2519;border-radius:.5rem;padding:1rem 1.1rem}
+.warnbox .mini h4{font-size:.95rem;color:var(--warn);font-family:Figtree,sans-serif;font-weight:700}
+.warnbox .mini p{margin-top:.5rem}
+.warnbox .note{margin-top:.6rem;font-size:.88rem;color:#a89f8c}
+
+/* pasos */
+.steps{display:grid;gap:1.5rem;max-width:420px;margin:3.5rem auto 0}
+.step{border:1px solid var(--n800);border-radius:.6rem;overflow:hidden;background:var(--n950)}
+.step .media{aspect-ratio:16/10;overflow:hidden;position:relative;background:#0d1320}
+.step .media img{width:100%;height:100%;object-fit:cover}
+.step .media img.top{object-position:top}
+.step .cap{padding:1.1rem 1.2rem 1.3rem;color:#cfcfcf;line-height:1.5}
+.step .cap b{color:var(--brand);display:block;margin-bottom:.35rem;font-family:Cinzel,serif;font-size:1.05rem}
+.step .cap kbd{font-family:inherit;font-weight:700;color:var(--brand-2)}
+/* mini ventana de opciones (dibujada, no es una captura) */
+.mock{position:absolute;inset:0;display:grid;place-items:center;padding:1rem;
+  background:radial-gradient(ellipse at 50% 0%,#1c2a3f,#0d1320 70%)}
+.mock .win{width:100%;max-width:300px;border:1px solid #3a4a63;border-radius:.4rem;background:#0b111c;box-shadow:0 18px 40px -18px #000}
+.mock .tabs{display:flex;gap:1rem;padding:.55rem .8rem;border-bottom:1px solid #22314a;font-size:.72rem;letter-spacing:.08em;color:#6f7d94;font-weight:700}
+.mock .tabs .on{color:var(--brand-2);border-bottom:2px solid var(--brand);padding-bottom:.2rem}
+.mock .row{display:flex;justify-content:space-between;align-items:center;gap:.75rem;padding:.55rem .8rem;font-size:.8rem;color:#9aa6b8}
+.mock .row.hl{background:rgb(200 170 110 / .08)}
+.mock .sel{border:1px solid #3a4a63;border-radius:.25rem;padding:.25rem .5rem;min-width:8.5rem;display:flex;justify-content:space-between;color:#dfe6f0;background:#111a29}
+.mock .row.hl .sel{border-color:var(--brand);color:var(--brand-2);box-shadow:0 0 0 3px rgb(200 170 110 / .18)}
+.mock .bar{height:4px;width:7rem;border-radius:2px;background:#22314a;position:relative}
+.mock .bar::after{content:"";position:absolute;inset:0 40% 0 0;border-radius:2px;background:#4d6a92}
+
+/* funciones con clip */
+.grid{display:grid;grid-template-columns:1fr;gap:1rem;max-width:440px;margin:3.5rem auto 0}
+.card{display:flex;flex-direction:column;border:1px solid var(--n800);border-radius:.75rem;background:var(--n950);overflow:hidden;transition:border-color .3s}
+.card:hover{border-color:#4a3f2a}
+.card video{aspect-ratio:16/9;width:100%;object-fit:cover;background:#0d1320}
+.card .txt{padding:1.1rem 1.25rem 1.35rem}
+.card h3{font-size:1.08rem;font-weight:700;color:var(--brand)}
+.card p{color:#a3a3a3;font-size:.95rem;margin-top:.45rem;line-height:1.5}
+.card .keys{margin-top:.7rem;font-size:.82rem;color:#7d7d7d}
+.card .keys b{color:#cfcfcf;font-weight:600}
+.also{max-width:60rem;margin:2.5rem auto 0;text-align:center;color:#8a8a8a;font-size:.95rem;line-height:1.7}
+.also b{color:#cfcfcf;font-weight:600}
+
+/* accesibilidad */
+.split{display:flex;flex-direction:column;align-items:center;gap:3rem;max-width:1100px;margin:4rem auto 0}
+.split .media{max-width:380px;width:100%;border:1px solid var(--n800);border-radius:.75rem;overflow:hidden}
+.split .text{max-width:36rem;display:flex;flex-direction:column;gap:1.5rem}
+.split .text p{font-size:1.05rem;color:#d4d4d4;line-height:1.6}
+.feats{list-style:none;display:flex;flex-direction:column;gap:.9rem;font-size:1rem}
+.feats li{display:flex;gap:.6rem;align-items:flex-start;color:#d4d4d4}
+.feats svg{width:20px;height:20px;flex-shrink:0;fill:var(--ok);margin-top:.15rem}
+
+/* faq */
+.faq{max-width:80rem;margin:auto;display:flex;flex-direction:column;gap:3rem}
+.faq details{background:var(--n900);border:1px solid var(--n800);border-radius:.75rem;overflow:hidden;margin-bottom:.5rem}
+.faq summary{display:flex;align-items:center;gap:1rem;padding:1rem 1.5rem;min-height:4rem;font-size:1.05rem;font-weight:600;cursor:pointer;list-style:none}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::before{content:"+";width:20px;color:var(--brand);font-weight:400;font-size:1.4rem;line-height:1}
+.faq details[open] summary::before{content:"−"}
+.faq .ans{padding:0 1.5rem 1.25rem 3.25rem;font-size:.98rem;color:#bdbdbd;line-height:1.6}
+.faq .ans a{color:var(--brand)}
+
+/* cierre */
+.cta{background:var(--n900);padding:5rem 1rem;overflow:hidden}
+.cta .box{position:relative;max-width:72rem;margin:auto;background:var(--n950);border:1px solid var(--n800);border-radius:.75rem;padding:2rem;overflow:hidden}
+.cta .copy{position:relative;z-index:1}
+.cta .shot{display:none}
+.cta h3{font-size:2rem;font-weight:700;max-width:30rem;line-height:1.2}
+.cta p{color:var(--brand);font-size:1.05rem;margin-top:1rem;max-width:30rem;line-height:1.5}
+
+footer{background:#0F0F0F;padding:2.5rem 1rem;border-top:1px solid var(--n800)}
+footer .in{display:flex;flex-direction:column;align-items:center;gap:1.5rem;max-width:1672px;margin:auto}
+footer p{font-size:.875rem;color:#a3a3a3}
+footer .socials{display:flex;gap:1.5rem}
+footer .socials a{width:1.35rem;height:1.35rem;color:#a3a3a3}
+footer .socials svg{width:100%;height:100%;fill:currentColor}
+footer .socials a:hover{color:var(--brand)}
+footer .legal{margin-top:2rem;font-size:.75rem;color:var(--muted);text-align:center;max-width:60rem;line-height:1.6;margin-inline:auto}
+
+@media(max-width:1023px){
+  .hero .in{flex-direction:column;gap:2rem}
+  .hero .art{margin-right:0}
+  .hero .art video{height:auto;aspect-ratio:16/9}
+}
+@media(max-width:479px){
+  header .right .js-dl{padding:0 .8rem}
+  header .right .js-dl span{display:none}
+}
+@media(min-width:640px){ .warnbox .split2{grid-template-columns:1fr 1fr} }
+@media(min-width:768px){
+  body{padding-top:calc(var(--header) + 64px)}
+  .grid{grid-template-columns:repeat(2,1fr);max-width:900px}
+}
+@media(min-width:1024px){
+  h1{font-size:3.75rem}
+  h2{font-size:2.75rem}
+  nav.links{display:flex}
+  .burger{display:none}
+  .steps{grid-template-columns:repeat(3,1fr);max-width:1200px}
+  .grid{grid-template-columns:repeat(3,1fr);max-width:1200px}
+  .split{flex-direction:row;align-items:center}
+  .cta .box{padding:3.5rem}
+  .cta .shot{display:block;position:absolute;inset:0 0 0 auto;width:55%;
+    -webkit-mask-image:linear-gradient(90deg,#0000,#000 35%);mask-image:linear-gradient(90deg,#0000,#000 35%)}
+  .cta .shot img{width:100%;height:100%;object-fit:cover}
+  footer .in{flex-direction:row;justify-content:space-between}
+  .faq{flex-direction:row;align-items:flex-start}
+}
+@media(prefers-reduced-motion:reduce){ html{scroll-behavior:auto} }
+</style>
+</head>
+<body>
+
+<header id="hdr">
+  <div class="wrap bar">
+    <a class="logo" href="#" aria-label="HexPad"><img src="img/icon.png" alt="">HexPad</a>
+    <nav class="links">
+      <a href="#pasos" data-i="nav1">Cómo se usa</a>
+      <a href="#funciones" data-i="nav2">Funciones</a>
+      <a href="#accesibilidad" data-i="nav3">Accesibilidad</a>
+      <a href="#faq" data-i="nav4">Preguntas</a>
+      <a href="https://github.com/DeezRespect/HexPad">GitHub</a>
+    </nav>
+    <div class="right">
+      <a class="btn js-dl" href="https://github.com/DeezRespect/HexPad/releases/latest" aria-label="Download">
+        <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 17v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+        <span data-i="dl">Descargar</span>
+      </a>
+      <select class="lang" id="lang" aria-label="Language / Idioma / 语言 / 언어">
+        <option value="en">EN</option><option value="es">ES</option><option value="zh">中文</option><option value="ko">한국어</option>
+      </select>
+      <button class="burger" id="burger" aria-label="Menú" aria-expanded="false">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+    </div>
+  </div>
+  <div id="mobile">
+    <a href="#pasos" data-i="nav1">Cómo se usa</a><a href="#funciones" data-i="nav2">Funciones</a>
+    <a href="#accesibilidad" data-i="nav3">Accesibilidad</a><a href="#faq" data-i="nav4">Preguntas</a>
+    <a href="https://github.com/DeezRespect/HexPad">GitHub</a>
+  </div>
+</header>
+
+<section class="hero">
+  <div class="wrap in">
+    <div class="copy">
+      <div class="tagline"><span class="dot"></span> <span data-i="tag">Funciona con Xbox, PlayStation y Switch Pro</span></div>
+      <h1 data-i="h1">Jugá Teamfight Tactics <span class="brand">con joystick.</span></h1>
+      <p class="lead" data-i="lead">Sin drivers, sin scripts, sin instalar Python. El D-pad salta de casilla en casilla, arrastrás con un botón y el menú y las mejoras se abren con un combo. Nada de mouse.</p>
+      <div class="actions">
+        <a class="btn lg js-dl" href="https://github.com/DeezRespect/HexPad/releases/latest">
+          <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 17v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+          <span data-i="dlwin">Descargar para Windows</span>
+        </a>
+        <a class="btn lg ghost" href="#pasos" data-i="nav1">Cómo se usa</a>
+      </div>
+      <p class="alt"><span class="js-ver"></span><span data-i="noinst">¿Sin instalar?</span> <a class="js-zip" data-i="zip" href="https://github.com/DeezRespect/HexPad/releases/latest">Versión portable (.zip)</a></p>
+      <div class="proof">
+        <span data-i="p1">Gratis · GPL-3.0</span><span class="div"></span>
+        <span>Windows 10 / 11</span><span class="div"></span>
+        <span data-i="p3">Sin cuenta, sin telemetría</span>
+        <span class="div js-count" hidden></span><span class="js-count" hidden></span>
+      </div>
+    </div>
+    <div class="art">
+      <video id="hero-video" src="img/demo.mp4" poster="img/demo-poster.jpg" autoplay muted loop playsinline preload="metadata"
+             aria-label="HexPad en acción: el D-pad salta entre casillas, se arrastran unidades, se elige una mejora y se acepta la partida"></video>
+    </div>
+  </div>
+</section>
+
+<!-- ARRIBA A PROPÓSITO: es donde la gente abandona -->
+<section class="warnband" id="windows">
+  <div class="warnbox">
+    <h3><svg viewBox="0 0 24 24"><path d="M12 2 1 21h22L12 2Zm0 6 1 8h-2l1-8Zm0 10a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4Z"/></svg> <span data-i="w0">Si Windows te bloquea, leé esto primero</span></h3>
+    <p data-i="w1">HexPad todavía no tiene firma digital: la firma gratuita para proyectos open source pide más adopción y los certificados pagos cuestan cientos de dólares por año. Hay dos avisos posibles y los dos se pasan en un minuto.</p>
+    <div class="split2">
+      <div class="mini">
+        <h4 data-i="w2">"Windows protegió tu PC"</h4>
+        <p data-i="w3">Es SmartScreen. Tocá <b>Más información</b> y después <b>Ejecutar de todas formas</b>. Cada versión la compila GitHub Actions desde el código público y publica el SHA-256, así que podés verificar el archivo.</p>
+      </div>
+      <div class="mini">
+        <h4 data-i="w4">Control inteligente de aplicaciones</h4>
+        <p data-i="w5">Este no tiene opción de "ejecutar igual": hay que desactivarlo en <b>Seguridad de Windows → Control de aplicaciones y explorador → Control inteligente de aplicaciones → Desactivado</b>.</p>
+        <p class="note" data-i="w6">En Windows 11 actualizado lo podés volver a activar desde el mismo lugar cuando quieras. Es una protección de Windows: desactivalo solo si confiás en lo que vas a instalar.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="pasos">
+  <div class="eyebrow"><svg viewBox="0 0 26 30"><path d="M13 1 25 8v14l-12 7L1 22V8Z" fill="none" stroke="#c8aa6e" stroke-width="1.6"/><path d="M13 9v12M7 15h12" stroke="#0ac8b9" stroke-width="1.6" stroke-linecap="round"/></svg></div>
+  <h2 data-i="s0">Tres pasos y estás jugando</h2>
+  <p class="sub" data-i="s1">Sin dependencias, sin perfiles, sin configurar nada antes. Si el cursor no cae justo, calibrás una vez y listo.</p>
+  <div class="steps">
+    <div class="step">
+      <div class="media"><img class="top js-img" data-base="main" loading="lazy" src="img/main-es.webp" alt="Ventana principal de HexPad: joystick detectado, TFT en primer plano, estado activo"></div>
+      <div class="cap" data-i="s2"><b>1. Conectá el joystick y abrí HexPad</b>Detecta el control y la ventana del juego. Windows pide permiso de administrador cada vez que lo abrís: TFT corre como admin y sin eso no recibe los clics.</div>
+    </div>
+    <div class="step">
+      <div class="media" aria-hidden="true">
+        <div class="mock"><div class="win">
+          <div class="tabs" data-i="m0"><span>GENERAL</span><span class="on">VIDEO</span><span>SONIDO</span></div>
+          <div class="row"><span data-i="m1">Resolución</span><span class="sel">1920 × 1080 <span>▾</span></span></div>
+          <div class="row hl"><span data-i="m2">Modo de ventana</span><span class="sel"><span data-i="m3">Sin bordes</span> <span>▾</span></span></div>
+          <div class="row"><span data-i="m4">Calidad</span><span class="bar"></span></div>
+        </div></div>
+      </div>
+      <div class="cap" data-i="s3"><b>2. Poné TFT en sin bordes</b>En el juego: <kbd>Opciones → Video → Modo de ventana: Sin bordes</kbd>. Así HexPad puede dibujar las casillas encima y el cursor no se escapa.</div>
+    </div>
+    <div class="step">
+      <div class="media"><img loading="lazy" src="img/drag.webp" alt="Arrastrando una unidad al tablero con el joystick"></div>
+      <div class="cap" data-i="s4"><b>3. Jugá</b>El D-pad salta de casilla en casilla, <kbd>✕ / A</kbd> hace clic y manteniéndolo arrastrás. Si algo no responde, <kbd>Probar joystick</kbd> te dice si el control llega.</div>
+    </div>
+  </div>
+</section>
+
+<section style="padding:5rem 1rem" id="funciones">
+  <h2 data-i="f0">Todo el juego, sin soltar el control</h2>
+  <p class="sub" data-i="f1">Cada clip es una partida real con HexPad.</p>
+  <div class="grid" id="grid"></div>
+  <p class="also" data-i="f2"><b>También:</b> calibración guiada en 16 puntos · cursor analógico con stick fino para apuntar · deja de mandar input si cambiás de ventana · si el juego bloquea el movimiento del cursor, cambia solo a otro modo y los clics siguen andando · todo se puede reasignar.</p>
+</section>
+
+<section class="band" id="accesibilidad">
+  <h2 data-i="a0">Para el que no puede o no quiere usar mouse</h2>
+  <p class="sub" data-i="a1">TFT es un juego de mouse. HexPad lo vuelve jugable con lo que tengas conectado.</p>
+  <div class="split">
+    <div class="media"><img class="js-img" data-base="controls" loading="lazy" src="img/controls-es.webp" alt="Hoja de controles de HexPad con los nombres de un DualSense"></div>
+    <div class="text">
+      <p data-i="a2">Consola en el televisor, notebook en el sillón, una sola mano libre o muñecas que piden descanso. Los botones muestran los nombres de tu control y cada acción se puede cambiar.</p>
+      <ul class="feats">
+        <li><svg viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z"/></svg><span data-i="a3">Arrastrar sin mantener el gatillo: un toque agarra, otro suelta</span></li>
+        <li><svg viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z"/></svg><span data-i="a4">Zona muerta, velocidad y precisión ajustables</span></li>
+        <li><svg viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z"/></svg><span data-i="a5">Vibración al cambiar de zona y al llegar a un tope</span></li>
+        <li><svg viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z"/></svg><span data-i="a6">Cualquier resolución, escalado de Windows y varios monitores</span></li>
+        <li><svg viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z"/></svg><span data-i="a7">En español y en inglés</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<div class="wrap" style="padding-block:5rem" id="faq">
+  <div class="faq">
+    <div>
+      <h2 style="text-align:left" data-i="q0">Preguntas frecuentes</h2>
+      <p class="sub" style="text-align:left;margin-inline:0" data-i="q1">Lo que más preguntan.</p>
+    </div>
+    <div style="width:100%;max-width:48rem"><div id="faqs"></div><div id="faqs-extra"></div></div>
+  </div>
+</div>
+
+<section class="cta">
+  <div class="box">
+    <div class="shot"><img loading="lazy" src="img/menu.webp" alt=""></div>
+    <div class="copy">
+      <h3 data-i="c0">Probalo en tu próxima partida</h3>
+      <p data-i="c1">Gratis, sin cuenta y sin instalar nada más. Si no te convence, se desinstala como cualquier programa.</p>
+      <div class="actions">
+        <a class="btn lg js-dl" href="https://github.com/DeezRespect/HexPad/releases/latest">
+          <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 17v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+          <span data-i="c2">Descargar HexPad</span>
+        </a>
+        <a class="btn lg ghost" href="https://github.com/DeezRespect/HexPad" data-i="c3">Ver el código</a>
+      </div>
+      <p class="alt"><span class="js-ver"></span><a class="js-zip" data-i="zip" href="https://github.com/DeezRespect/HexPad/releases/latest">Versión portable (.zip)</a></p>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="in">
+    <p>HexPad · GPL-3.0 · © 2026 DeezRespect</p>
+    <div class="socials">
+      <a href="https://github.com/DeezRespect/HexPad" aria-label="GitHub"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.4-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.3 1.1 2.9.8.1-.6.3-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.7 1a9.4 9.4 0 0 1 5 0c1.9-1.3 2.7-1 2.7-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.4 4.7-4.6 5 .4.3.7.9.7 1.9v2.8c0 .3.2.6.7.5A10 10 0 0 0 12 2Z"/></svg></a>
+      <!-- Pegá tus links y descomentá:
+      <a href="https://x.com/TU_USUARIO" aria-label="X"><svg viewBox="0 0 24 24"><path d="M18.2 2.3h3.3l-7.2 8.2 8.5 11.2h-6.7l-5.2-6.8-6 6.8H1.7l7.7-8.8L1.2 2.3h6.8l4.8 6.2 5.4-6.2Zm-1.2 17.5h1.8L7 4.1H5l12 15.7Z"/></svg></a>
+      <a href="https://www.youtube.com/@TU_CANAL" aria-label="YouTube"><svg viewBox="0 0 24 24"><path d="M12.2 4h-.4C10.6 4 5.9 4.1 4.4 4.5c-1 .3-1.7 1-2 2-.4 1.6-.4 4.6-.4 5.4v.4c0 .8 0 3.8.4 5.4.3 1 1 1.7 2 2 1.5.4 6.2.5 7.8.5h.4c1.6 0 6.3-.1 7.8-.5 1-.3 1.7-1 2-2 .4-1.6.4-4.6.4-5.4v-.4c0-.8 0-3.8-.4-5.4-.3-1-1-1.7-2-2C18.5 4.1 13.8 4 12.2 4ZM10 15.5v-7l6 3.5-6 3.5Z"/></svg></a>
+      -->
+      <a href="https://cafecito.app/deezrespect" aria-label="Cafecito"><svg viewBox="0 0 24 24"><path d="M3 8h14v5a6 6 0 0 1-6 6H9a6 6 0 0 1-6-6V8Zm14 1h1.5a2.5 2.5 0 0 1 0 5H17v-1.6h1.5a.9.9 0 0 0 0-1.8H17V9ZM7 2.5c.8.8.8 1.7 0 2.5M10 2.5c.8.8.8 1.7 0 2.5M13 2.5c.8.8.8 1.7 0 2.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M2 21h16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></a>
+      <a href="https://ko-fi.com/deezrespect" aria-label="Ko-fi"><svg viewBox="0 0 24 24"><path d="M4 4h13a4 4 0 0 1 0 8h-1v2a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V4Zm3 3v7h6V7H7Zm9 0v3h1a1 1 0 0 0 0-2h-1Z"/></svg></a>
+    </div>
+  </div>
+  <p class="legal" data-i="legal">HexPad es una herramienta independiente hecha por un fan. No está respaldada por Riot Games ni refleja sus opiniones. Riot Games, Teamfight Tactics y todas las propiedades asociadas son marcas comerciales o registradas de Riot Games, Inc.</p>
+</footer>
+
+<script>
+const REPO = "DeezRespect/HexPad";
+const COUNT_FROM = 500;   // el contador de descargas aparece recién desde este número
+
+/* funciones: clip + texto + botones */
+const FEATURES = [
+  ["dpad", "Casilla por casilla", "El D-pad salta entre tablero, banco, tienda, objetos y jugadores. Las filas desfasadas del tablero no se saltean.", "<b>D-pad</b> · <b>L1 / LB + D-pad</b> cambia de zona"],
+  ["drag", "Arrastrá unidades y objetos", "Mantenés el botón, vas hasta la casilla y soltás. O activás el modo de un toque para agarrar y otro para soltar.", "<b>✕ / A</b> mantenido · o <b>R2 / RT</b>"],
+  ["shop", "Comprá y rerolleá", "Comprar XP y rerollear tienen botón propio y también son casillas. Comprar es bajar a la tienda y apretar.", "<b>△ / Y</b> XP · <b>□ / X</b> reroll"],
+  ["menu", "Buscá partida", "La capa de menú tiene Play, los modos, aceptar y cancelar la cola. Cuando aparece la partida, un botón y adentro.", "<b>L1 + Options</b> · <b>△</b> acepta · <b>□</b> cancela"],
+  ["aug", "Elegí tus mejoras", "Las tres cartas, sus rerolls y el botón para esconderlas y mirar el tablero. Al elegir, el cursor vuelve a donde estaba.", "<b>L1 + ✕ / LB + A</b>"],
+  ["scout", "Espiá a los rivales", "La columna de jugadores es una zona más: bajás por la lista y mirás cada tablero sin buscar el ícono con el cursor.", "<b>L1 / LB + →</b>"]
+];
+document.getElementById('grid').innerHTML = FEATURES.map(([f, t, d, k], i) => `<div class="card">
+  <video muted loop playsinline preload="none" poster="img/f-${f}.jpg" data-src="img/f-${f}.mp4" aria-label="${t}"></video>
+  <div class="txt"><h3 data-i="ft${i}">${t}</h3><p data-i="fd${i}">${d}</p><p class="keys" data-i="fk${i}">${k}</p></div></div>`).join('');
+
+/* Con "reducir movimiento" activado en el sistema, nada se reproduce solo: póster + controles para darle play. */
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+if (REDUCED) {
+  const hv = document.getElementById("hero-video");
+  hv.autoplay = false; hv.removeAttribute("autoplay"); hv.pause(); hv.controls = true;
+  document.querySelectorAll("video[data-src]").forEach(v => { v.src = v.dataset.src; v.controls = true; });
+}
+
+/* los clips cargan y se reproducen solo cuando están a la vista */
+const io = !REDUCED && "IntersectionObserver" in window ? new IntersectionObserver(es => es.forEach(e => {
+  const v = e.target;
+  if (e.isIntersecting) { if (!v.src) v.src = v.dataset.src; v.play().catch(() => {}); }
+  else v.pause();
+}), {threshold: .35}) : null;
+if (!REDUCED) document.querySelectorAll('video[data-src]').forEach(v => io ? io.observe(v) : (v.src = v.dataset.src, v.autoplay = true));
+
+/* FAQ */
+const FAQ = [
+  ["¿Me pueden banear por usar esto?", `Nadie te lo puede garantizar, y Riot no aprobó HexPad (ya les pregunté; si responden, lo publico). HexPad manda la entrada con SendInput y SetCursorPos, igual que Steam Input, y no lee ni escribe la memoria del juego, no inyecta DLLs ni instala drivers. Un botón es una acción: nada de macros ni decisiones automáticas. <a href="https://github.com/${REPO}#faq">Detalle técnico en el repo</a>.`],
+  ["¿Por qué pide administrador?", "Porque el cliente de TFT corre como administrador y Windows no deja que un programa común le mande clics. Windows lo pregunta cada vez que lo abrís."],
+  ["¿Funciona en ROG Ally, Legion Go o similares?", `Debería, porque son PCs con Windows y un control integrado, pero todavía no lo probé en uno. Si tenés uno, <a href="https://github.com/${REPO}/issues/new/choose">contame cómo anda</a>.`],
+  ["¿Funciona en Mac?", "Todavía no. La parte que manda mouse y teclado es solo de Windows."],
+  ["No detecta TFT.", "Abrí el juego, tocá Detectar ventana y hacé clic en la ventana de TFT antes de 5 segundos. Queda guardada."],
+  ["No detecta el joystick.", "Usá Probar joystick. Si Steam está abierto, Steam Input puede estar quedándose con el control: cerralo o desactivalo para ese control."],
+  ["Se corrieron las casillas después de un parche.", `Volvé a Calibrar casillas. Si las de fábrica están corridas para todos, abrí un <a href="https://github.com/${REPO}/issues/new/choose">issue de "casillas corridas tras un parche"</a> con una captura y tu diagnóstico.`],
+  ["¿Se conecta a internet?", "Solo para avisarte si hay una versión nueva: al abrirse le pregunta a GitHub cuál es la última. No manda nada sobre vos ni tus partidas, no descarga nada solo y se apaga en Ajustes."],
+  ["¿Es gratis?", `Sí, y va a seguir siéndolo. Es GPL-3.0: podés usarlo, estudiarlo y modificarlo. Si te sirve, podés invitarme un café en <a href="https://cafecito.app/deezrespect">Cafecito</a> (Argentina) o <a href="https://ko-fi.com/deezrespect">Ko-fi</a>.`]
+];
+document.getElementById('faqs').innerHTML = FAQ.map(([q, a], i) =>
+  `<details><summary data-i="fq${i}">${q}</summary><div class="ans" data-i="fa${i}">${a}</div></details>`).join('');
+
+/* ---------- inglés ---------- */
+const EN = {
+  nav1: "How it works", nav2: "Features", nav3: "Accessibility", nav4: "FAQ", dl: "Download",
+  tag: "Works with Xbox, PlayStation and Switch Pro",
+  h1: 'Play Teamfight Tactics <span class="brand">with a controller.</span>',
+  lead: "No drivers, no scripts, no Python to install. The D-pad jumps from slot to slot, one button drags, and the menu and augments open with a combo. No mouse needed.",
+  dlwin: "Download for Windows", noinst: "No install?", zip: "Portable version (.zip)",
+  p1: "Free · GPL-3.0", p3: "No account, no telemetry",
+  w0: "If Windows blocks it, read this first",
+  w1: "HexPad isn't code-signed yet: free signing for open-source projects requires more adoption, and paid certificates cost hundreds of dollars a year. There are two possible warnings and both take a minute to get past.",
+  w2: '"Windows protected your PC"',
+  w3: "That's SmartScreen. Click <b>More info</b> and then <b>Run anyway</b>. Every version is built by GitHub Actions from the public code and ships with its SHA-256, so you can verify the file.",
+  w4: "Smart App Control",
+  w5: 'This one has no "run anyway" option: you have to turn it off in <b>Windows Security → App &amp; browser control → Smart App Control → Off</b>.',
+  w6: "On an up-to-date Windows 11 you can turn it back on from the same place whenever you want. It's a Windows protection: only turn it off if you trust what you're installing.",
+  s0: "Three steps and you're playing",
+  s1: "No dependencies, no profiles, nothing to set up first. If the cursor doesn't land just right, calibrate once and you're done.",
+  s2: "<b>1. Plug in the controller and open HexPad</b>It finds the controller and the game window. Windows asks for administrator permission every time you open it: TFT runs as admin and without it the clicks don't get through.",
+  s3: "<b>2. Set TFT to borderless</b>In game: <kbd>Settings → Video → Window mode: Borderless</kbd>. That lets HexPad draw the slots on top and keeps the cursor inside the game.",
+  s4: "<b>3. Play</b>The D-pad jumps from slot to slot, <kbd>✕ / A</kbd> clicks and holding it drags. If something doesn't respond, <kbd>Test controller</kbd> tells you whether the input arrives.",
+  m0: '<span>GENERAL</span><span class="on">VIDEO</span><span>SOUND</span>',
+  m1: "Resolution", m2: "Window mode", m3: "Borderless", m4: "Quality",
+  f0: "The whole game, controller in hand", f1: "Every clip is a real match played with HexPad.",
+  f2: "<b>Also:</b> guided 16-point calibration · analog cursor with a fine-aim stick · stops sending input if you switch windows · if the game blocks cursor movement, it switches mode on its own and clicks keep working · every button can be remapped.",
+  a0: "For people who can't or don't want to use a mouse",
+  a1: "TFT is a mouse game. HexPad makes it playable with whatever you have plugged in.",
+  a2: "Console on the TV, laptop on the couch, one hand free or wrists that need a break. Buttons show your controller's own names and every action can be changed.",
+  a3: "Drag without holding the trigger: one tap grabs, another drops",
+  a4: "Adjustable deadzone, speed and precision",
+  a5: "Vibration when you change zones or hit an edge",
+  a6: "Any resolution, Windows scaling and multiple monitors",
+  a7: "In English and Spanish",
+  q0: "FAQ", q1: "What people ask the most.",
+  c0: "Try it in your next match",
+  c1: "Free, no account, nothing else to install. If you don't like it, it uninstalls like any other program.",
+  c2: "Download HexPad", c3: "View the code",
+  legal: "HexPad is an independent fan-made tool. It isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, Teamfight Tactics and all associated properties are trademarks or registered trademarks of Riot Games, Inc."
+};
+[
+  ["Slot by slot", "The D-pad jumps between board, bench, shop, items and players. The board's offset rows are never skipped.", "<b>D-pad</b> · <b>L1 / LB + D-pad</b> switches zone"],
+  ["Drag units and items", "Hold the button, move to the slot and let go. Or turn on tap mode: one tap grabs, another drops.", "<b>✕ / A</b> held · or <b>R2 / RT</b>"],
+  ["Buy and reroll", "Buy XP and Reroll have their own buttons and are slots too. Buying a unit is going down to the shop and pressing.", "<b>△ / Y</b> XP · <b>□ / X</b> reroll"],
+  ["Queue up", "The menu layer has Play, the game modes, Accept and Cancel queue. When the match pops, one button and you're in.", "<b>L1 + Options</b> · <b>△</b> accepts · <b>□</b> cancels"],
+  ["Pick your augments", "The three cards, their rerolls and the button that hides them to look at the board. After you pick, the cursor goes back where it was.", "<b>L1 + ✕ / LB + A</b>"],
+  ["Scout your opponents", "The player column is just another zone: go down the list and see every board without hunting for the icon with the cursor.", "<b>L1 / LB + →</b>"]
+].forEach(([t, d, k], i) => Object.assign(EN, {["ft" + i]: t, ["fd" + i]: d, ["fk" + i]: k}));
+[
+  ["Can I get banned for using this?", `Nobody can guarantee you won't, and Riot hasn't approved HexPad (I've asked them; if they answer, I'll post it). HexPad sends input with SendInput and SetCursorPos, like Steam Input, and doesn't read or write game memory, inject DLLs or install drivers. One button is one action: no macros, no automated decisions. <a href="https://github.com/${REPO}#faq">Technical details in the repo</a>.`],
+  ["Why does it need administrator?", "Because the TFT client runs as administrator and Windows won't let a regular program send it clicks. Windows asks every time you open it."],
+  ["Does it work on ROG Ally, Legion Go and similar?", `It should, since they're Windows PCs with a built-in controller, but I haven't tested one yet. If you have one, <a href="https://github.com/${REPO}/issues/new/choose">tell me how it goes</a>.`],
+  ["Does it work on Mac?", "Not yet. The part that sends mouse and keyboard input is Windows-only."],
+  ["It doesn't detect TFT.", "Open the game, click Detect window and click the TFT window within 5 seconds. It's remembered."],
+  ["It doesn't detect my controller.", "Use Test controller. If Steam is open, Steam Input may be grabbing it: close Steam or turn off Steam Input for that controller."],
+  ["The slots are off after a patch.", `Run Calibrate slots again. If the default slots are off for everyone, open a <a href="https://github.com/${REPO}/issues/new/choose">"slots off after a patch" issue</a> with a screenshot and your diagnostics.`],
+  ["Does it connect to the internet?", "Only to tell you when there's a new version: when it opens, it asks GitHub for the latest one. Nothing about you or your games is sent, it never downloads anything by itself, and you can turn it off in Settings."],
+  ["Is it free?", `Yes, and it'll stay that way. It's GPL-3.0: you can use it, study it and change it. If it helps you, you can buy me a coffee on <a href="https://ko-fi.com/deezrespect">Ko-fi</a>.`]
+].forEach(([q, a], i) => Object.assign(EN, {["fq" + i]: q, ["fa" + i]: a}));
+
+/* ---------- 中文（简体） ---------- */
+const ZH = {
+  nav1: "使用方法", nav2: "功能", nav3: "无障碍", nav4: "常见问题", dl: "下载",
+  tag: "支持 Xbox、PlayStation 和 Switch Pro 手柄",
+  h1: '用手柄玩<span class="brand">云顶之弈。</span>',
+  lead: "无需驱动、无需脚本、无需安装 Python。十字键在格子之间跳转，一个键就能拖动，菜单和海克斯强化用组合键打开。全程不用鼠标。",
+  dlwin: "下载 Windows 版", noinst: "不想安装？", zip: "便携版 (.zip)",
+  p1: "免费 · GPL-3.0", p3: "无需账号，无数据收集",
+  w0: "如果 Windows 拦截了它，请先看这里",
+  w1: "HexPad 目前还没有数字签名：开源项目的免费签名需要更多用户，付费证书每年要几百美元。可能会遇到两种提示，一分钟就能解决。",
+  w2: "“Windows 已保护你的电脑”",
+  w3: "这是 SmartScreen。点击<b>更多信息</b>，然后点击<b>仍要运行</b>。每个版本都由 GitHub Actions 从公开代码自动构建，并附带 SHA-256 校验值，你可以自行验证文件。",
+  w4: "智能应用控制",
+  w5: "这个提示没有“仍要运行”选项，需要在 <b>Windows 安全中心 → 应用和浏览器控制 → 智能应用控制 → 关闭</b> 中关闭。",
+  w6: "在已更新的 Windows 11 上，你随时可以在同一位置重新开启。这是 Windows 的保护功能，请只在信任要安装的程序时关闭。",
+  s0: "三步就能开玩",
+  s1: "无需依赖、无需配置文件、无需提前设置。如果光标位置不准，校准一次就好。",
+  s2: "<b>1. 连接手柄并打开 HexPad</b>它会自动识别手柄和游戏窗口。每次打开时 Windows 都会请求管理员权限：游戏客户端以管理员身份运行，否则收不到点击。",
+  s3: "<b>2. 把游戏设为无边框</b>在游戏中：<kbd>设置 → 视频 → 窗口模式：无边框</kbd>。这样 HexPad 才能在上方显示格子，光标也不会跑出游戏。",
+  s4: "<b>3. 开始游戏</b>十字键在格子之间跳转，<kbd>✕ / A</kbd> 点击，按住即可拖动。如果没有反应，用 <kbd>Test controller</kbd>（测试手柄）检查输入是否到达。",
+  m0: '<span>综合</span><span class="on">视频</span><span>声音</span>',
+  m1: "分辨率", m2: "窗口模式", m3: "无边框", m4: "画质",
+  f0: "整局游戏，手柄不离手", f1: "每段视频都是用 HexPad 打的真实对局。",
+  f2: "<b>另外：</b>16 点引导校准 · 模拟摇杆光标，另一只摇杆用于精细瞄准 · 切换窗口时自动停止输入 · 如果游戏阻止光标移动，会自动切换模式，点击照常可用 · 所有按键都可以重新设置。",
+  a0: "献给不能或不想用鼠标的玩家",
+  a1: "云顶之弈是一款鼠标游戏。HexPad 让你用手边的任何手柄都能玩。",
+  a2: "电视前的主机党、沙发上的笔记本、只有一只手空着，或是需要休息的手腕。按键显示你手柄上的名称，每个操作都可以修改。",
+  a3: "拖动不用一直按住扳机：按一下拿起，再按一下放下",
+  a4: "死区、速度和精度都可调",
+  a5: "切换区域或到达边缘时手柄震动",
+  a6: "支持任意分辨率、Windows 缩放和多显示器",
+  a7: "程序界面为英文和西班牙文",
+  q0: "常见问题", q1: "大家最常问的问题。",
+  c0: "下一局就试试看",
+  c1: "免费、无需账号、不需要安装其他东西。不喜欢的话，像普通程序一样卸载即可。",
+  c2: "下载 HexPad", c3: "查看源代码",
+  legal: "HexPad 是由玩家制作的独立工具，未获得 Riot Games 的认可，也不代表 Riot Games 的观点。Riot Games、云顶之弈（Teamfight Tactics）及所有相关内容均为 Riot Games, Inc. 的商标或注册商标。"
+};
+[
+  ["逐格移动", "十字键在棋盘、备战席、商店、装备和玩家之间跳转。棋盘错开的行不会被跳过。", "<b>十字键</b> · <b>L1 / LB + 十字键</b> 切换区域"],
+  ["拖动棋子和装备", "按住按键，移到目标格子再松开。也可以开启点按模式：按一下拿起，再按一下放下。", "按住 <b>✕ / A</b> · 或 <b>R2 / RT</b>"],
+  ["购买和刷新", "购买经验和刷新商店有独立按键，同时也是格子。买棋子就是移到商店再按一下。", "<b>△ / Y</b> 经验 · <b>□ / X</b> 刷新"],
+  ["开始排队", "菜单层包含开始、各个模式、接受和取消排队。找到对局时，按一个键就进去了。", "<b>L1 + Options</b> · <b>△</b> 接受 · <b>□</b> 取消"],
+  ["选择海克斯强化", "三张卡、各自的刷新按钮，以及隐藏卡片查看棋盘的按钮。选完后光标回到原来的位置。", "<b>L1 + ✕ / LB + A</b>"],
+  ["观察对手", "玩家列表也是一个区域：往下移动就能看每个人的棋盘，不用拿光标去找头像。", "<b>L1 / LB + →</b>"]
+].forEach(([t, d, k], i) => Object.assign(ZH, {["ft" + i]: t, ["fd" + i]: d, ["fk" + i]: k}));
+[
+  ["用这个会被封号吗？", `没人能保证不会，Riot 也没有批准 HexPad（我已经问过他们，有回复会公布）。HexPad 通过 SendInput 和 SetCursorPos 发送输入，和 Steam 输入的方式相同；不读写游戏内存、不注入 DLL、不安装驱动。一个按键对应一个操作：没有宏，也没有自动决策。<a href="https://github.com/${REPO}#faq">技术细节见代码仓库</a>（英文）。`],
+  ["为什么需要管理员权限？", "因为游戏客户端以管理员身份运行，Windows 不允许普通程序向它发送点击。每次打开时 Windows 都会询问。"],
+  ["ROG Ally、Legion Go 等掌机能用吗？", `应该可以，它们是自带手柄的 Windows 电脑，但我还没有实际测试过。如果你有，<a href="https://github.com/${REPO}/issues/new/choose">欢迎告诉我效果</a>。`],
+  ["Mac 能用吗？", "暂时不行。发送鼠标和键盘输入的部分只支持 Windows。"],
+  ["识别不到游戏。", "打开游戏，点击 Detect window（检测窗口），并在 5 秒内点击游戏窗口。之后会自动记住。"],
+  ["识别不到手柄。", "用 Test controller（测试手柄）检查。如果开着 Steam，Steam 输入可能占用了手柄：关闭 Steam，或为该手柄关闭 Steam 输入。"],
+  ["更新版本后格子位置偏了。", `重新运行 Calibrate slots（校准格子）。如果默认位置对所有人都偏了，请<a href="https://github.com/${REPO}/issues/new/choose">提交 issue</a>，附上截图和诊断信息。`],
+  ["它会联网吗？", "只用来提示新版本：打开时向 GitHub 查询最新版本号。不会发送任何关于你或你对局的信息，不会自动下载任何东西，也可以在设置中关闭。"],
+  ["免费吗？", `免费，而且会一直免费。采用 GPL-3.0 协议：你可以使用、研究和修改。如果觉得有用，可以在 <a href="https://ko-fi.com/deezrespect">Ko-fi</a> 请我喝杯咖啡。`]
+].forEach(([q, a], i) => Object.assign(ZH, {["fq" + i]: q, ["fa" + i]: a}));
+
+/* ---------- 한국어 ---------- */
+const KO = {
+  nav1: "사용 방법", nav2: "기능", nav3: "접근성", nav4: "자주 묻는 질문", dl: "다운로드",
+  tag: "Xbox, PlayStation, Switch Pro 컨트롤러 지원",
+  h1: '게임패드로 즐기는 <span class="brand">전략적 팀 전투.</span>',
+  lead: "드라이버도, 스크립트도, Python 설치도 필요 없습니다. 방향키로 칸에서 칸으로 이동하고, 버튼 하나로 드래그하고, 메뉴와 증강은 조합키로 엽니다. 마우스는 필요 없습니다.",
+  dlwin: "Windows용 다운로드", noinst: "설치 없이 쓰고 싶다면?", zip: "포터블 버전 (.zip)",
+  p1: "무료 · GPL-3.0", p3: "계정 없음, 데이터 수집 없음",
+  w0: "Windows가 차단하면 먼저 읽어 주세요",
+  w1: "HexPad는 아직 코드 서명이 없습니다. 오픈소스용 무료 서명은 더 많은 사용자가 필요하고, 유료 인증서는 1년에 수백 달러가 듭니다. 나올 수 있는 경고는 두 가지이고, 둘 다 1분이면 해결됩니다.",
+  w2: "“Windows의 PC 보호”",
+  w3: "SmartScreen 경고입니다. <b>추가 정보</b>를 누른 다음 <b>실행</b>을 누르세요. 모든 버전은 GitHub Actions가 공개된 코드로 직접 빌드하고 SHA-256 값을 함께 공개하므로 파일을 직접 확인할 수 있습니다.",
+  w4: "스마트 앱 컨트롤",
+  w5: "이 경고에는 “그래도 실행” 버튼이 없습니다. <b>Windows 보안 → 앱 및 브라우저 컨트롤 → 스마트 앱 컨트롤 → 끄기</b>에서 꺼야 합니다.",
+  w6: "최신 Windows 11에서는 같은 곳에서 언제든 다시 켤 수 있습니다. Windows의 보호 기능이니 설치할 프로그램을 신뢰할 때만 끄세요.",
+  s0: "세 단계면 바로 플레이",
+  s1: "추가 설치도, 프로필도, 사전 설정도 없습니다. 커서 위치가 맞지 않으면 한 번만 보정하면 됩니다.",
+  s2: "<b>1. 컨트롤러를 연결하고 HexPad 실행</b>컨트롤러와 게임 창을 자동으로 찾습니다. 실행할 때마다 Windows가 관리자 권한을 요청합니다. 게임 클라이언트가 관리자 권한으로 실행되기 때문에, 그렇지 않으면 클릭이 전달되지 않습니다.",
+  s3: "<b>2. 게임을 테두리 없음으로 설정</b>게임에서 <kbd>설정 → 비디오 → 창 모드: 테두리 없음</kbd>. 그래야 HexPad가 위에 칸을 표시하고 커서가 게임 밖으로 나가지 않습니다.",
+  s4: "<b>3. 플레이</b>방향키로 칸에서 칸으로 이동하고, <kbd>✕ / A</kbd>로 클릭, 누르고 있으면 드래그합니다. 반응이 없으면 <kbd>Test controller</kbd>(컨트롤러 테스트)로 입력이 들어오는지 확인하세요.",
+  m0: '<span>일반</span><span class="on">비디오</span><span>사운드</span>',
+  m1: "해상도", m2: "창 모드", m3: "테두리 없음", m4: "그래픽 품질",
+  f0: "게임 전체를 컨트롤러 하나로", f1: "모든 영상은 HexPad로 플레이한 실제 게임입니다.",
+  f2: "<b>그 밖에:</b> 16개 지점 안내식 보정 · 아날로그 스틱 커서와 정밀 조준용 스틱 · 다른 창으로 전환하면 입력 중지 · 게임이 커서 이동을 막으면 자동으로 다른 방식으로 전환되어 클릭은 계속 작동 · 모든 버튼 변경 가능.",
+  a0: "마우스를 쓸 수 없거나 쓰기 싫은 분들을 위해",
+  a1: "전략적 팀 전투는 마우스 게임입니다. HexPad는 연결된 어떤 컨트롤러로도 플레이할 수 있게 해 줍니다.",
+  a2: "TV 앞의 콘솔 유저, 소파 위의 노트북, 한 손만 자유로운 상황, 쉬어야 하는 손목. 버튼은 내 컨트롤러의 이름으로 표시되고 모든 동작을 바꿀 수 있습니다.",
+  a3: "트리거를 누르고 있지 않아도 드래그: 한 번 눌러 집고, 한 번 더 눌러 놓기",
+  a4: "데드존, 속도, 정밀도 조절 가능",
+  a5: "구역을 바꾸거나 끝에 닿으면 진동",
+  a6: "모든 해상도, Windows 배율, 다중 모니터 지원",
+  a7: "프로그램 화면은 영어와 스페인어로 제공",
+  q0: "자주 묻는 질문", q1: "가장 많이 받는 질문입니다.",
+  c0: "다음 게임에서 바로 써 보세요",
+  c1: "무료, 계정 불필요, 다른 설치도 없습니다. 마음에 들지 않으면 일반 프로그램처럼 제거하면 됩니다.",
+  c2: "HexPad 다운로드", c3: "소스 코드 보기",
+  legal: "HexPad는 팬이 만든 독립 도구이며 Riot Games의 보증을 받지 않았고 Riot Games의 견해를 대변하지 않습니다. Riot Games, 전략적 팀 전투(Teamfight Tactics) 및 모든 관련 자산은 Riot Games, Inc.의 상표 또는 등록 상표입니다."
+};
+[
+  ["칸에서 칸으로", "방향키로 전장, 대기석, 상점, 아이템, 플레이어 사이를 이동합니다. 엇갈린 전장 줄도 건너뛰지 않습니다.", "<b>방향키</b> · <b>L1 / LB + 방향키</b>로 구역 전환"],
+  ["유닛과 아이템 드래그", "버튼을 누른 채 원하는 칸으로 가서 놓으면 됩니다. 한 번 눌러 집고 한 번 더 눌러 놓는 모드도 있습니다.", "<b>✕ / A</b> 누르기 · 또는 <b>R2 / RT</b>"],
+  ["구매와 새로고침", "경험치 구매와 상점 새로고침은 전용 버튼이 있고, 칸으로도 선택할 수 있습니다. 유닛 구매는 상점으로 내려가서 누르기만 하면 됩니다.", "<b>△ / Y</b> 경험치 · <b>□ / X</b> 새로고침"],
+  ["대기열 참가", "메뉴 레이어에는 플레이, 각 모드, 수락, 대기열 취소가 있습니다. 게임이 잡히면 버튼 하나로 입장합니다.", "<b>L1 + Options</b> · <b>△</b> 수락 · <b>□</b> 취소"],
+  ["증강 선택", "카드 세 장, 각각의 새로고침 버튼, 카드를 숨기고 전장을 보는 버튼까지. 선택하면 커서가 원래 자리로 돌아갑니다.", "<b>L1 + ✕ / LB + A</b>"],
+  ["상대 정찰", "플레이어 목록도 하나의 구역입니다. 아래로 내려가며 모든 상대의 전장을 볼 수 있어 커서로 아이콘을 찾을 필요가 없습니다.", "<b>L1 / LB + →</b>"]
+].forEach(([t, d, k], i) => Object.assign(KO, {["ft" + i]: t, ["fd" + i]: d, ["fk" + i]: k}));
+[
+  ["이걸 쓰면 정지당하나요?", `아무도 보장할 수 없고, Riot도 HexPad를 승인하지 않았습니다(이미 문의했고, 답변이 오면 공개하겠습니다). HexPad는 Steam 입력과 같은 방식인 SendInput과 SetCursorPos로 입력을 보내며, 게임 메모리를 읽거나 쓰지 않고, DLL을 주입하지 않고, 드라이버도 설치하지 않습니다. 버튼 하나가 동작 하나입니다. 매크로도 자동 판단도 없습니다. <a href="https://github.com/${REPO}#faq">기술적인 내용은 저장소에서</a>(영어).`],
+  ["왜 관리자 권한이 필요한가요?", "게임 클라이언트가 관리자 권한으로 실행되고, Windows는 일반 프로그램이 거기에 클릭을 보내는 것을 막기 때문입니다. 실행할 때마다 Windows가 묻습니다."],
+  ["ROG Ally, Legion Go 같은 기기에서도 되나요?", `컨트롤러가 내장된 Windows PC라서 될 것으로 보이지만 아직 직접 테스트하지는 못했습니다. 가지고 계시다면 <a href="https://github.com/${REPO}/issues/new/choose">결과를 알려 주세요</a>.`],
+  ["Mac에서도 되나요?", "아직은 안 됩니다. 마우스와 키보드 입력을 보내는 부분이 Windows 전용입니다."],
+  ["게임을 인식하지 못해요.", "게임을 켜고 Detect window(창 감지)를 누른 뒤 5초 안에 게임 창을 클릭하세요. 이후로는 기억합니다."],
+  ["컨트롤러를 인식하지 못해요.", "Test controller(컨트롤러 테스트)를 사용하세요. Steam이 켜져 있으면 Steam 입력이 컨트롤러를 가져갈 수 있습니다. Steam을 끄거나 해당 컨트롤러의 Steam 입력을 꺼 주세요."],
+  ["패치 후에 칸 위치가 어긋났어요.", `Calibrate slots(칸 보정)를 다시 실행하세요. 기본 위치가 모두에게 어긋났다면 스크린샷과 진단 정보를 첨부해 <a href="https://github.com/${REPO}/issues/new/choose">이슈를 열어 주세요</a>.`],
+  ["인터넷에 연결되나요?", "새 버전 알림에만 사용합니다. 실행할 때 GitHub에 최신 버전을 한 번 물어봅니다. 사용자나 게임에 대한 정보는 보내지 않고, 아무것도 자동으로 다운로드하지 않으며, 설정에서 끌 수 있습니다."],
+  ["무료인가요?", `네, 앞으로도 무료입니다. GPL-3.0 라이선스라 사용하고, 살펴보고, 수정할 수 있습니다. 도움이 되었다면 <a href="https://ko-fi.com/deezrespect">Ko-fi</a>에서 커피 한 잔 사 주세요.`]
+].forEach(([q, a], i) => Object.assign(KO, {["fq" + i]: q, ["fa" + i]: a}));
+
+/* preguntas que solo tienen sentido en un idioma */
+const EXTRA = {
+  zh: [
+    ["国服（腾讯）能用吗？", "没有测试过。国服客户端由腾讯运营，进程和反作弊系统都不同。HexPad 默认识别 Riot 的客户端；如果识别不到，可以用 Detect window（检测窗口）手动选择游戏窗口，但不保证可用，也无法保证不会触发反作弊。请自行判断风险。"],
+    ["有中文界面吗？", "目前程序界面只有英文和西班牙文，这个网页提供中文说明。按键名称会根据你的手柄（Xbox / PlayStation / Switch）显示对应的符号。"]
+  ],
+  ko: [
+    ["한국어 화면이 있나요?", "현재 프로그램 화면은 영어와 스페인어만 지원하며, 이 페이지만 한국어로 안내합니다. 버튼 이름은 사용하는 컨트롤러(Xbox / PlayStation / Switch)에 맞는 기호로 표시됩니다."]
+  ],
+  en: [], es: []
+};
+
+const ES = {};
+document.querySelectorAll('[data-i]').forEach(el => { if (!(el.dataset.i in ES)) ES[el.dataset.i] = el.innerHTML; });
+const META = {
+  es: {title: document.title, desc: document.querySelector('meta[name=description]').content, count: "descargas", loc: "es-AR"},
+  zh: {title: "HexPad - 用手柄玩云顶之弈",
+       desc: "在 PC 上用手柄玩云顶之弈。无需驱动、无需脚本、无需安装 Python。免费开源。",
+       count: "次下载", loc: "zh-CN"},
+  ko: {title: "HexPad - 게임패드로 전략적 팀 전투를",
+       desc: "PC에서 게임패드로 전략적 팀 전투를 플레이하세요. 드라이버, 스크립트, Python 설치가 필요 없습니다. 무료 오픈소스.",
+       count: "회 다운로드", loc: "ko-KR"},
+  en: {title: "HexPad - Play Teamfight Tactics with a controller",
+       desc: "Play Teamfight Tactics on PC with a controller. No drivers, no scripts, no Python to install. Free and open source.",
+       count: "downloads", loc: "en-US"}
+};
+let LANG = "es";
+function setLang(l) {
+  LANG = l;
+  const dict = {en: EN, zh: ZH, ko: KO}[l] || ES;
+  document.querySelectorAll('[data-i]').forEach(el => { const v = dict[el.dataset.i]; if (v != null) el.innerHTML = v; });
+  document.querySelectorAll('.js-img').forEach(img => img.src = `img/${img.dataset.base}-${l === "es" ? "es" : "en"}.webp`);   // la app solo está en español e inglés
+  document.getElementById('faqs-extra').innerHTML = (EXTRA[l] || []).map(([q, a]) =>
+    `<details><summary>${q}</summary><div class="ans">${a}</div></details>`).join('');
+  document.documentElement.lang = l;
+  document.title = META[l].title;
+  document.querySelector('meta[name=description]').content = META[l].desc;
+  document.getElementById('lang').value = l;
+  if (window.DOWNLOADS) showCount();
+  try { localStorage.setItem("hexpad-lang", l); } catch (e) {}
+}
+let saved = null;
+try { saved = localStorage.getItem("hexpad-lang"); } catch (e) {}
+const nav = (navigator.language || "es").toLowerCase();
+setLang(["es", "en", "zh", "ko"].includes(saved) ? saved
+  : nav.startsWith("es") ? "es" : nav.startsWith("zh") ? "zh" : nav.startsWith("ko") ? "ko" : "en");
+document.getElementById('lang').onchange = e => setLang(e.target.value);
+
+/* descarga directa del último instalador. Si la API falla, los botones quedan en la página de Releases. */
+fetch(`https://api.github.com/repos/${REPO}/releases/latest`)
+  .then(r => r.ok ? r.json() : Promise.reject(r.status))
+  .then(d => {
+    const assets = d.assets || [];
+    const exe = assets.find(a => /^HexPad-Setup-.*\.exe$/i.test(a.name));
+    const zip = assets.find(a => /portable\.zip$/i.test(a.name));
+    if (exe) document.querySelectorAll('.js-dl').forEach(a => a.href = exe.browser_download_url);
+    if (zip) document.querySelectorAll('.js-zip').forEach(a => a.href = zip.browser_download_url);
+    if (exe && d.tag_name) document.querySelectorAll('.js-ver').forEach(s => s.textContent = d.tag_name + " · ");
+  })
+  .catch(() => {});
+
+/* descargas totales (todas las versiones), solo si ya son unas cuantas */
+fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100`)
+  .then(r => r.ok ? r.json() : Promise.reject(r.status))
+  .then(rs => {
+    const n = rs.flatMap(r => r.assets || []).filter(a => /\.(exe|zip)$/i.test(a.name))
+                .reduce((s, a) => s + (a.download_count || 0), 0);
+    if (n < COUNT_FROM) return;
+    window.DOWNLOADS = n;
+    showCount();
+  })
+  .catch(() => {});
+
+function showCount() {
+  const els = document.querySelectorAll('.js-count'), m = META[LANG];
+  const n = (Math.floor(window.DOWNLOADS / 100) * 100).toLocaleString(m.loc);
+  els[1].textContent = LANG === "zh" || LANG === "ko" ? `${n}+ ${m.count}` : `+${n} ${m.count}`;
+  els.forEach(e => e.hidden = false);
+}
+
+/* menú móvil y header */
+const burger = document.getElementById('burger'), mob = document.getElementById('mobile');
+burger.onclick = () => burger.setAttribute('aria-expanded', mob.classList.toggle('open'));
+mob.onclick = e => { if (e.target.tagName === 'A') mob.classList.remove('open'); };
+addEventListener('scroll', () =>
+  document.getElementById('hdr').style.background = scrollY > 20 ? '#0a0a0a' : '#000', {passive: true});
+</script>
+</body>
+</html>

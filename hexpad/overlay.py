@@ -185,6 +185,7 @@ class Overlay(threading.Thread):
         self.dynamic = render_fn is not None
         self.interactive = self.dynamic and on_input is not None
         self._hwnd = None
+        self._post = None   # user32.PostMessageW con sus tipos, lo arma _run_windows
         self._version = None
         self._closed = threading.Event()
 
@@ -202,9 +203,9 @@ class Overlay(threading.Thread):
 
     def close(self) -> None:
         self._closed.set()
-        if self._hwnd and sys.platform == "win32":
-            import ctypes
-            ctypes.windll.user32.PostMessageW(self._hwnd, 0x0010, 0, 0)  # WM_CLOSE
+        post = self._post
+        if self._hwnd and post is not None:
+            post(self._hwnd, 0x0010, 0, 0)  # WM_CLOSE, con la instancia de user32 ya tipada
 
     def run(self) -> None:
         if sys.platform != "win32":
@@ -246,6 +247,7 @@ class Overlay(threading.Thread):
         user32.SetTimer.argtypes = (wintypes.HWND, ctypes.c_size_t, wintypes.UINT, ctypes.c_void_p)
         user32.ShowWindow.argtypes = (wintypes.HWND, ctypes.c_int)
         user32.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+        self._post = user32.PostMessageW
         # Handles y punteros miden 64 bits en Windows x64: sin estos tipos, ctypes los trata como int de 32.
         kernel32.GetModuleHandleW.restype = wintypes.HMODULE
         kernel32.GetModuleHandleW.argtypes = (wintypes.LPCWSTR,)

@@ -25,6 +25,12 @@
       <button class="btn danger" id="btn-admin" data-t="admin.button"></button>
     </div>
 
+    <div id="update" class="card banner update hidden">
+      <div class="banner-text" id="update-text"></div>
+      <button class="btn primary" id="btn-update" data-t="update.get"></button>
+      <button class="x" id="btn-update-x" aria-label="✕">✕</button>
+    </div>
+
     <div class="card status">
       <div class="row"><span class="dot" id="dot-pad"></span><span class="k" data-t="status.pad"></span><span class="v" id="v-pad"></span></div>
       <div class="row"><span class="dot" id="dot-game"></span><span class="k" data-t="status.game"></span><span class="v" id="v-game"></span>
@@ -53,6 +59,7 @@
         <label class="switch"><input type="checkbox" data-setting="focus"><i></i><span data-t="settings.focus"></span></label>
         <label class="switch"><input type="checkbox" data-setting="tray"><i></i><span data-t="settings.tray"></span></label>
         <label class="switch"><input type="checkbox" data-setting="drag"><i></i><span data-t="settings.drag"></span></label>
+        <label class="switch"><input type="checkbox" data-setting="updates"><i></i><span data-t="settings.updates"></span></label>
       </div>
       <div class="seg-row"><span data-t="settings.mouse"></span><div class="seg" id="seg-mouse"></div></div>
       <div class="seg-row"><span data-t="settings.theme"></span><div class="seg" id="seg-theme"></div></div>

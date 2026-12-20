@@ -3,6 +3,7 @@
 
 let C = null;          // config (cambia poco)
 let S = null;          // estado (cambia todo el tiempo)
+let updateDismissed = null;   // versión cuyo aviso se cerró en esta sesión
 let view = "main";
 let forcedLayer = false;
 let ctlKey = "", padKey = "", padGeo = null;
@@ -146,6 +147,9 @@ function update() {
   setRow("state", t(`state.${S.state}`), stateCls[S.state] || "");
 
   $("#admin").classList.toggle("hidden", !S.need_admin);
+  const up = S.update && S.update.version !== updateDismissed ? S.update : null;
+  $("#update").classList.toggle("hidden", !up);
+  if (up) $("#update-text").textContent = t("update.text", { v: up.version });
   if (S.need_admin && !adminTried) { adminTried = true; api().restart_admin(); }
 
   $("#t-ov").classList.toggle("on", S.overlay);
@@ -219,6 +223,8 @@ function wire() {
   };
   $("#btn-repo").onclick = () => api().open_url("repo");
   $("#btn-donate").onclick = () => api().open_url("donate");
+  $("#btn-update").onclick = () => api().open_url("update");
+  $("#btn-update-x").onclick = () => { updateDismissed = S && S.update ? S.update.version : null; $("#update").classList.add("hidden"); };
   $("#btn-admin").onclick = async () => { if (!(await api().restart_admin())) toast(t("admin.fail"), "bad"); };
   $("#btn-reset").onclick = async () => {
     if (await confirmBox(t("confirm.reset"), t("confirm.yes"), t("confirm.no"))) {

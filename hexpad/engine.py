@@ -153,6 +153,7 @@ class Engine:
             return
         if self.layer == "game":
             self._return_slot = self._slot
+        self._pending_click = None           # un atajo en vuelo era de la capa anterior
         self.layer = name
         log.info("Capa: %s", name)
         self._buzz(0.0, 0.5, 70)

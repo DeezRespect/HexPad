@@ -714,3 +714,29 @@ def test_navigation_uses_the_real_aspect_ratio(cfg, full_layout):
     run(eng, pad, [(set(), (0, 0))] * 3, 2.0)
     assert abs(full_layout.aspect - 1.6) < 1e-6
     assert abs(full_layout.layer("augments").aspect - 1.6) < 1e-6  # también las capas
+
+
+def test_update_file_retries_when_windows_locks_the_file(tmp_path, monkeypatch):
+    """En Windows os.replace falla si otro hilo tiene el archivo abierto; se reintenta."""
+    import os
+
+    from hexpad import config as config_mod
+    path = tmp_path / "config.toml"
+    path.write_text('[general]\nlanguage = "es"\n', encoding="utf-8")
+    real, calls = os.replace, []
+
+    def flaky(src, dst):
+        calls.append(1)
+        if len(calls) < 3:
+            raise PermissionError(5, "Access is denied")
+        real(src, dst)
+
+    monkeypatch.setattr(config_mod.os, "replace", flaky)
+    monkeypatch.setattr(config_mod.time, "sleep", lambda s: None)
+    config_mod.update_file(path, "general", "language", "en")
+    assert len(calls) == 3 and 'language = "en"' in path.read_text(encoding="utf-8")
+
+    calls.clear()
+    monkeypatch.setattr(config_mod.os, "replace", lambda s, d: (_ for _ in ()).throw(PermissionError(5, "x")))
+    with pytest.raises(PermissionError):
+        config_mod.update_file(path, "general", "language", "es")

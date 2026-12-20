@@ -664,6 +664,11 @@ function setLang(l) {
 }
 let saved = null;
 try { saved = localStorage.getItem("hexpad-lang"); } catch (e) {}
+const fromLink = new URLSearchParams(location.search).get("lang");   // links por idioma: /en/, /zh/, /ko/
+if (["es", "en", "zh", "ko"].includes(fromLink)) {
+  saved = fromLink;
+  history.replaceState(null, "", location.pathname + location.hash);  // la barra queda limpia
+}
 const nav = (navigator.language || "es").toLowerCase();
 setLang(["es", "en", "zh", "ko"].includes(saved) ? saved
   : nav.startsWith("es") ? "es" : nav.startsWith("zh") ? "zh" : nav.startsWith("ko") ? "ko" : "en");

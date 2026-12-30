@@ -1,9 +1,8 @@
 # Code signing policy
 
-Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
-
-> Status: HexPad has applied to the SignPath Foundation open-source program. Until the application is approved,
-> releases are not signed.
+> **Status: HexPad releases are not code-signed yet.** The application to the SignPath Foundation
+> open-source program was declined for now because the project is still small; it will be resubmitted once
+> HexPad has more users. This page describes the policy that will apply when releases are signed.
 
 ## What is signed
 

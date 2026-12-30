@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import time
 
+from . import onehand
 from .bindings import Action, BindingResolver, Event
 from .config import Config
 from .cursor import AnalogCursor, Rect
@@ -12,15 +13,14 @@ from .layout import Layout, Slot
 log = logging.getLogger(__name__)
 
 DRAG_BUTTON = "RT"   # con drag_toggle, este botón agarra con un toque y suelta con otro
-LAYER_EXIT_BUTTON = "B"                        # dentro de una capa, sale sin hacer clic
 LAYER_HOME = {"menu": "play", "augments": "card2"}
 # Clic en estos puntos: la capa se cierra sola y el cursor vuelve a donde estaba en el juego.
 CLOSES_LAYER = {("menu", "accept"), ("augments", "card1"), ("augments", "card2"), ("augments", "card3")}
 # Clic en un modo: lo siguiente es Start, que está donde Play.
 AFTER_CLICK = {("menu", m): "play" for m in ("normal", "ranked", "double_up", "tockers_trials")}
-# Atajos dentro de una capa: el botón lleva el cursor al punto y hace clic ahí.
-LAYER_SHORTCUTS = {"menu": {"Y": "accept", "X": "cancel"}}
 CLICK = Action("mouse", "left")
+LATCH = "latch"        # "botón" que sostiene el clic cuando RT agarra con un toque (drag_toggle)
+ARRIVE_PX = 8          # un atajo solo hace clic si el cursor llegó a menos de esto del destino (o 1,2 % del ancho)
 
 
 class Engine:
@@ -32,12 +32,17 @@ class Engine:
         self._return_slot: Slot | None = None
         self._pending_click: Slot | None = None          # atajo: clic cuando el cursor llegue
         self._stale: set[Action] = set()                 # su "soltar" falló: se reintenta en cada ciclo
-        self.bindings = BindingResolver(cfg.bindings, cfg.modifiers, cfg.repeat_delay, cfg.repeat_interval)
+        self.bindings = BindingResolver(cfg.bindings, cfg.modifiers, cfg.repeat_delay, cfg.repeat_interval,
+                                        sticky=cfg.sticky)
+        self._exit_button = onehand.layer_exit(cfg.one_hand)
+        self._shortcuts = onehand.layer_shortcuts(cfg.one_hand)
+        self._drag_toggle = cfg.drag_toggle and cfg.one_hand == "off"   # con una mano está la acción "grab"
         self.cursor = AnalogCursor(backend, cfg.cursor)
         self.mode_changed: str | None = None
         self.cursor.on_mode_change = lambda m: setattr(self, "mode_changed", m)
         self.paused = cfg.start_paused
         self._down: set[Action] = set()          # lo que realmente está apretado en Windows
+        self._holders: dict[Action, set[str]] = {}   # qué botones sostienen cada acción (A y RT pueden ser el mismo clic)
         self._slot: Slot | None = None
         self._last_in_zone: dict[str, Slot] = {}
         self._rect: Rect | None = None
@@ -62,6 +67,7 @@ class Engine:
 
     def _release_everything(self) -> None:
         self.bindings.release_all()
+        self._holders.clear()
         failed = None
         for a in list(self._down):          # intenta soltar todo, aunque alguna falle
             try:
@@ -88,6 +94,14 @@ class Engine:
         (self._down.add if down else self._down.discard)(action)
         if not down:
             self._stale.discard(action)
+
+    def ignore_held(self, buttons) -> None:
+        """Los botones que ya están apretados no cuentan hasta soltarlos.
+
+        Al salir de la calibración con START o confirmar el último punto con A, ese mismo
+        botón no tiene que llegar al juego como Esc o como clic.
+        """
+        self.bindings._prev = frozenset(buttons)
 
     def adopt_pending(self, old: Engine) -> None:
         """Al reemplazar el motor: lo que el anterior no pudo soltar, lo sigue intentando este."""
@@ -116,12 +130,15 @@ class Engine:
         return self.full_layout.layer(self.layer) or self.layout
 
     def _snap(self, direction: str, now: float) -> None:
-        rect = self._bounds(now)
-        px, py = rect.to_percent(*self.cursor.position)
-        near, dist = self._nav.nearest(px, py)
-        if dist > self.cfg.snap_radius:
-            self._go(near, now)       # primer toque: engancha a la grilla
-            return
+        if self.cursor.gliding and self._slot is not None and self._slot in self._nav.slots:
+            near = self._slot         # todavía viajando (glide_ms alto + repetición): seguir desde el destino
+        else:
+            rect = self._bounds(now)
+            px, py = rect.to_percent(*self.cursor.position)
+            near, dist = self._nav.nearest(px, py)
+            if dist > self.cfg.snap_radius:
+                self._go(near, now)       # primer toque: engancha a la grilla
+                return
         target = self._nav.neighbor(near, direction)
         if target is None:
             self._buzz(0.35, 0.0, 40)  # tope: no hay nada en esa dirección
@@ -185,6 +202,14 @@ class Engine:
         if self._pending_click is None or self.cursor.gliding:
             return
         slot, self._pending_click = self._pending_click, None
+        rect = self._bounds(now)
+        tx, ty = rect.to_screen(slot.x, slot.y)
+        cx, cy = self.cursor.position
+        if max(abs(cx - tx), abs(cy - ty)) > max(ARRIVE_PX, rect.width * 0.012):
+            # El viaje se cortó (stick o mouse físico): el clic caería en otro lado. Se descarta.
+            log.info("Atajo cancelado: el cursor no llegó a %s", slot.label)
+            self._buzz(0.35, 0.0, 40)
+            return
         self._output(CLICK, True)
         self._output(CLICK, False)
         self._after_click(now, slot)
@@ -222,6 +247,10 @@ class Engine:
             self._buzz(0.0, 0.5, 60)
 
     def on_disconnect(self) -> None:
+        # Sin joystick no hay tick: el foco se actualiza acá para que el cartel de la capa
+        # no quede encima de otras ventanas.
+        self._pending_click = None            # un atajo en vuelo no hace clic solo al reconectar
+        self.game_focused = self.backend.game_focused(self.cfg.window)
         if self._down:
             self._release_everything()
 
@@ -231,6 +260,17 @@ class Engine:
         finally:
             self._reset_layer()
 
+    def _toggle_latch(self, a: Action) -> None:
+        """Un toque lo deja apretado y otro lo suelta (arrastrar sin mantener)."""
+        holders = self._holders.setdefault(a, set())
+        if LATCH in holders:
+            holders.discard(LATCH)
+            if not holders:
+                self._output(a, False)
+        elif not holders:                         # si otro botón ya lo sostiene, no se lo pisa
+            holders.add(LATCH)
+            self._output(a, True)
+
     # ---------- eventos ----------
     def _handle(self, ev: Event, active: bool, now: float) -> None:
         a = ev.action
@@ -239,28 +279,50 @@ class Engine:
             return
         if not active:
             return
-        if a.kind == "layer":
+        in_layer = self.layer != "game"
+        if a.kind == "layer" and not (in_layer and ev.button == self._exit_button):
             if ev.type == "press":
                 self._toggle_layer(a.arg, now)
             return
-        in_layer = self.layer != "game"
-        shortcut = LAYER_SHORTCUTS.get(self.layer, {}).get(ev.button)
+        shortcut = self._shortcuts.get(self.layer, {}).get(ev.button)
         # El botón solo (no un combo con LB) reemplaza su acción normal dentro de la capa.
         if shortcut and self.cfg.bindings.get(ev.button) == a:
             if ev.type == "press":
                 self._shortcut(shortcut, now)
             return
-        if in_layer and ev.button == LAYER_EXIT_BUTTON:
+        if in_layer and ev.button == self._exit_button:
             if ev.type == "press":                # B sale de la capa, no hace clic derecho
                 self._close_layer(now)
             return
-        if a.holdable and self.cfg.drag_toggle and ev.button == DRAG_BUTTON and not in_layer:
+        if a.kind == "grab":
+            if in_layer:
+                self._buzz(0.35, 0.0, 40)         # en una capa no hay nada que arrastrar
+            elif ev.type == "press":
+                self._toggle_latch(CLICK)
+        elif a.holdable and self._drag_toggle and ev.button == DRAG_BUTTON and not in_layer:
+            holders = self._holders.setdefault(a, set())
             if ev.type == "press":                # soltar el gatillo no hace nada
-                self._output(a, a not in self._down)
+                self._toggle_latch(a)
+            elif ev.button in holders:            # se apretó dentro de una capa, que ya se cerró: soltar normal
+                holders.discard(ev.button)
+                if not holders:
+                    self._output(a, False)
         elif a.holdable:
-            self._output(a, ev.type != "release")
-            if in_layer and ev.type == "release" and a.kind == "mouse" and a.arg == "left":
-                self._after_click(now)
+            holders = self._holders.setdefault(a, set())
+            if ev.type == "release":
+                was_held = ev.button in holders
+                holders.discard(ev.button)
+                holders.discard(LATCH)            # un clic con A también suelta lo agarrado con un toque de RT
+                if holders:                       # otro botón lo sigue sosteniendo (A + RT)
+                    return
+                was_down = a in self._down
+                self._output(a, False)
+                # Solo si el clic de verdad pasó acá (no si se apretó con el juego en segundo plano).
+                if (in_layer and was_held and was_down and a.kind == "mouse" and a.arg == "left"):
+                    self._after_click(now)
+            else:
+                holders.add(ev.button)
+                self._output(a, True)
         elif a.kind == "snap":
             self._snap(a.arg, now)
         elif a.kind == "jump" and ev.type == "press":
@@ -283,10 +345,13 @@ class Engine:
         if active and self._stale:
             self._retry_stale()
 
+        latched = self.bindings.latched
         for ev in self.bindings.update(state.buttons, now):
             self._handle(ev, active, now)
+        if active and self.bindings.latched and not latched:
+            self._buzz(0.0, 0.5, 60)              # la segunda capa quedó lista para el próximo botón
         if focused and not self.paused:
-            self.cursor.update(now, dt, state.left, state.right, self._bounds(now))
+            self.cursor.update(now, dt, *onehand.sticks(self.cfg.one_hand, state), self._bounds(now))
             self._click_when_arrived(now)
 
     def run(self) -> None:
@@ -298,7 +363,15 @@ class Engine:
                 now = time.perf_counter()
                 dt = min(now - last, 0.05)
                 last = now
-                self.tick(now, dt)
+                try:
+                    self.tick(now, dt)
+                except OSError as e:          # Windows bloqueó la entrada: soltar y seguir, no cortar
+                    log.warning("Entrada bloqueada: %s", e)
+                    try:
+                        self._release_everything()
+                    except OSError:
+                        pass
+                    time.sleep(0.5)
                 if self.pad.name is None and not waiting_logged:
                     log.info("Esperando joystick... (conectalo cuando quieras)")
                     waiting_logged = True

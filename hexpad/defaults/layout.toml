@@ -1,6 +1,6 @@
 # Posiciones de las casillas en % del área del juego (0-100), para 16:9.
-# Valores de partida: corré "HexPad calibrate" para ajustarlos a tu pantalla
-# y "HexPad overlay" para verlos dibujados encima del juego.
+# Valores de partida: usá "Calibrar casillas" en la app para ajustarlos a tu pantalla
+# y "Ver casillas" para verlos dibujados encima del juego.
 
 [board]
 rows = [

@@ -11,7 +11,7 @@ import time
 
 from .cursor import Rect
 from .keys import EXTENDED, VK
-from .window_match import WindowInfo, WindowMatch
+from .window_match import WindowInfo, WindowMatch, takes_focus
 
 IS_WINDOWS = sys.platform == "win32"
 
@@ -189,6 +189,7 @@ if IS_WINDOWS:
             enable_dpi_awareness()
             winmm.timeBeginPeriod(1)  # timer de 1 ms para un loop estable
             self._hwnd = None
+            self._hwnd_score = 0          # 2 = encontrado por proceso, 1 = por título
             self._scanned_at = -1.0
 
         def close(self) -> None:
@@ -275,6 +276,7 @@ if IS_WINDOWS:
             self._scanned_at = now
             found = match.pick(self.list_windows())
             self._hwnd = found.hwnd if found else None
+            self._hwnd_score = match.score(found) if found else 0
             return self._hwnd
 
         def game_rect(self, match: WindowMatch) -> Rect | None:
@@ -299,10 +301,12 @@ if IS_WINDOWS:
             # la ventana principal (si no, el cursor quedaría encerrado en el popup).
             if self._hwnd and user32.IsWindow(self._hwnd) and _pid(fg) == _pid(self._hwnd):
                 return True
-            if match.score(self._info(fg)) > 0:
+            have = self._hwnd and user32.IsWindow(self._hwnd)
+            score = match.score(self._info(fg))
+            if takes_focus(self._hwnd_score if have else 0, score):
                 w, h = self._client_size(fg)
-                if not self._hwnd or not user32.IsWindow(self._hwnd) or w * h >= 0.5 * self._area():
-                    self._hwnd = fg
+                if not have or w * h >= 0.5 * self._area():
+                    self._hwnd, self._hwnd_score = fg, score
                 return True
             return False
 

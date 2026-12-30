@@ -11,16 +11,16 @@ import queue
 import sys
 import threading
 import time
-import tomllib
 from dataclasses import dataclass
 
 from . import config as config_mod
+from . import onehand
 from .calibrate import Calibration
 from .cursor import Rect
 from .engine import Engine
 from .gamepad_state import PadState
 from .i18n import t
-from .layout import Layout
+from .layout import Layout, LayoutError, aspect_key, read_toml
 from .paths import UserFiles
 
 log = logging.getLogger(__name__)
@@ -43,6 +43,11 @@ class Status:
     cal_last: str | None = None          # último evento de calibración
     cal_key: str = ""                    # paso actual (p. ej. "board0_first")
     cal_points: tuple = ()               # puntos ya marcados: ((clave, x, y), ...)
+    cal_set: str = "game"                # qué se calibra: "game", "menu" o "augments"
+    aspect: str | None = None            # proporción de la ventana del juego ("16x9", "16x10"...)
+    pads: tuple[str, ...] = ()           # todos los joysticks conectados
+    pad_current: str | None = None       # el que se usa, como figura en pads
+    latched: str | None = None           # modificador tocado que espera el próximo botón
     error: str | None = None
     input_blocked: bool = False
     layer: str = "game"                  # capa abierta: "game", "menu" o "augments"
@@ -107,7 +112,11 @@ class Service:
         self._hint_factory = hint_factory or (_show_layer_hint if sys.platform == "win32" else None)
         self._hint = None
         self._layer_now = "game"
-        self.cfg, self.layout = self.load()
+        self._aspect: str | None = None      # proporción de la ventana del juego; None = todavía no se vio
+        # Leer los archivos y asignar cfg/layout es un solo paso: la interfaz y el servicio lo hacen desde
+        # hilos distintos, y una lectura vieja que termina tarde no puede pisar a una más nueva.
+        self._load_lock = threading.Lock()
+        self.reload()
         self._cmds: queue.Queue = queue.Queue()
         self._status = Status()
         self._thread: threading.Thread | None = None
@@ -123,7 +132,12 @@ class Service:
             return
         from .app import FAMILY_LABELS, controller_family
         labels = FAMILY_LABELS[controller_family(pad_name)]
-        text = t(f"layer.{layer}", a=labels["A"], b=labels["B"], x=labels["X"], y=labels["Y"])
+        mode = self.cfg.one_hand
+        if mode == "off":
+            text = t(f"layer.{layer}", a=labels["A"], b=labels["B"], x=labels["X"], y=labels["Y"])
+        else:
+            s = onehand.SIDES[mode]
+            text = t(f"layer.{layer}.onehand", a=labels[s.trigger], y=labels[s.stick], b=labels[s.small])
         try:
             self._hint = self._hint_factory(layer, nav, rect, text, lambda: self._layer_now == layer)
         except Exception:  # noqa: BLE001 — la pista es opcional, la capa funciona igual
@@ -131,20 +145,44 @@ class Service:
 
     # ---------- API para la interfaz ----------
     def load(self):
-        cfg = config_mod.load(self.files.config)
-        layout = Layout.load(self.files.layout)
-        return cfg, layout
+        return config_mod.load(self.files.config), Layout.load(self.layout_file)
+
+    def reload(self) -> None:
+        """Vuelve a leer la configuración y las casillas. Si algo no carga, lanza y queda todo como estaba."""
+        with self._load_lock:
+            self.cfg, self.layout = self.load()
+
+    @property
+    def layout_file(self):
+        """La calibración que corresponde ahora: la de esta proporción de pantalla o, si no hay, la general."""
+        if self._aspect is not None:
+            own = self.files.layout_for(self._aspect)
+            if own.exists():
+                return own
+        return self.files.layout
 
     @property
     def status(self) -> Status:
         return self._status
 
     def send(self, cmd) -> None:
+        if self._thread is not None and not self._thread.is_alive():
+            return      # detenido: una orden de ahora no tiene que ejecutarse después, al reiniciar
         self._cmds.put(cmd)
 
     def start(self) -> None:
+        self._stop.clear()
         self._thread = threading.Thread(target=self._run, name="hexpad-service", daemon=True)
         self._thread.start()
+
+    def restart(self) -> bool:
+        """Vuelve a arrancar el servicio si se detuvo (botón «Reiniciar» de la ventana)."""
+        if self._thread is not None and self._thread.is_alive():
+            return False
+        log.info("Reiniciando el servicio a pedido")
+        self._cmds = queue.Queue()           # nada de lo que quedó pendiente antes de la caída
+        self.start()
+        return True
 
     def stop(self, timeout: float = 2.0) -> None:
         self._stop.set()
@@ -161,12 +199,37 @@ class Service:
             log.warning("No pude soltar las teclas: %s", e)
             return False
 
+    def _new_engine(self, old, pad, backend) -> Engine:
+        """Motor nuevo con la configuración actual, que hereda la pausa y lo que quedó sin soltar."""
+        engine = Engine(self.cfg, self.layout, pad, backend)
+        engine.adopt_pending(old)
+        engine.paused = old.paused
+        return engine
+
+    def _follow_aspect(self, rect, engine, pad, backend):
+        """Si la ventana cambió de proporción y esa tiene su propia calibración, pasa a usarla."""
+        key = aspect_key(rect.width, rect.height)
+        if key == self._aspect:
+            return engine
+        with self._load_lock:
+            before, self._aspect = self.layout_file, key
+            if self.layout_file == before:
+                return engine
+            try:
+                self.layout = Layout.load(self.layout_file)
+            except (OSError, ValueError) as e:         # archivo roto: seguimos con las casillas de antes
+                log.error("No pude cargar %s: %s", self.layout_file.name, e)
+                return engine
+        self._release(engine)
+        log.info("Casillas para %s: %s", key, self.layout_file.name)
+        return self._new_engine(engine, pad, backend)
+
     def _save_mouse_mode(self, mode: str) -> None:
         """Guarda el modo de mouse que funcionó para no volver a probar los bloqueados."""
         try:
             config_mod.update_file(self.files.config, "cursor", "mode", mode)
             log.info("Modo de mouse guardado: %s", mode)
-        except OSError:
+        except (OSError, ValueError):      # ValueError: config.toml quedó roto a mano; el modo sigue en memoria
             log.exception("No pude guardar el modo de mouse")
 
     @staticmethod
@@ -189,11 +252,38 @@ class Service:
         if self._pad_factory is None:
             from .gamepad import Gamepad
             self._pad_factory = Gamepad
-        return (_AcceptedInput(self._backend_factory()),
-                self._pad_factory(self.cfg.trigger_press, self.cfg.trigger_release))
+        backend = _AcceptedInput(self._backend_factory())
+        pad = self._pad_factory(self.cfg.trigger_press, self.cfg.trigger_release)
+        self._apply_to_pad(pad)
+        return backend, pad
+
+    def _apply_to_pad(self, pad) -> None:
+        if hasattr(pad, "set_thresholds"):
+            pad.set_thresholds(self.cfg.trigger_press, self.cfg.trigger_release)
+        if hasattr(pad, "prefer"):
+            pad.prefer(self.cfg.controller)
+
+    MAX_CRASHES, CRASH_WINDOW = 3, 60.0      # más caídas que esto en ese tiempo: queda detenido
+    RESTART_DELAY = 1.5
 
     def _run(self) -> None:
+        """Supervisor: si el ciclo se cae por un error inesperado, lo vuelve a arrancar (con límite)."""
+        crashes: list[float] = []
+        while not self._stop.is_set():
+            if not self._run_once():
+                return
+            now = time.monotonic()
+            crashes = [c for c in crashes if now - c < self.CRASH_WINDOW] + [now]
+            if len(crashes) >= self.MAX_CRASHES:
+                log.error("El servicio se cayó %d veces en un minuto: queda detenido", len(crashes))
+                return
+            log.warning("Reiniciando el servicio (%d/%d)", len(crashes), self.MAX_CRASHES)
+            self._stop.wait(self.RESTART_DELAY)
+
+    def _run_once(self) -> bool:
+        """Un ciclo completo del servicio. Devuelve True si terminó por un error inesperado."""
         backend = pad = engine = None
+        crashed = False
         seq = 0
         try:
             backend, pad = self._make()
@@ -215,7 +305,8 @@ class Service:
                     except queue.Empty:
                         break
                     if isinstance(cmd, tuple):            # acciones del mouse en la calibración
-                        if cal is not None and mode == CALIBRATE:
+                        # Si ya terminó (doble clic en el último punto), lo que sigue no pisa ese evento.
+                        if cal is not None and mode == CALIBRATE and pending_ev not in ("done", "cancelled"):
                             kind = cmd[0]
                             ev = (cal.capture_screen(cmd[1], cmd[2]) if kind == "cal_click"
                                   else cal.skip_or_back() if kind == "cal_skip" else "cancelled")
@@ -227,28 +318,29 @@ class Service:
                         except OSError as e:      # pausar suelta todo: un rechazo no tira el servicio
                             log.warning("No pude soltar las teclas: %s", e)
                             blocked, err = True, t("err.input_blocked")
-                    elif cmd == "calibrate":
+                    elif cmd.startswith("calibrate"):       # "calibrate", "calibrate:menu", "calibrate:augments"
                         if not self._release(engine):
                             blocked, err = True, t("err.input_blocked")
-                        with open(self.files.layout, "rb") as f:
-                            cal = Calibration(self.cfg, backend, tomllib.load(f))
+                        area = backend.game_rect(self.cfg.window) or backend.screen_rect()
+                        engine = self._follow_aspect(area, engine, pad, backend)
+                        cal = Calibration(self.cfg, backend, read_toml(self.layout_file),
+                                          cmd.partition(":")[2] or "game")
                         mode, cal_last = CALIBRATE, None
                     elif cmd == "padtest":
                         if not self._release(engine):
                             blocked, err = True, t("err.input_blocked")
                         mode = PADTEST
                     elif cmd == "play":
+                        if mode != PLAY:      # lo que se apretó en la prueba o la calibración no llega al juego
+                            held = self._status.pad.buttons if self._status.pad is not None else ()
+                            engine.ignore_held(held)
                         mode, cal = PLAY, None
                     elif cmd == "reload":
-                        paused = engine.paused
                         if not self._release(engine):
                             blocked, err = True, t("err.input_blocked")
-                        self.cfg, self.layout = self.load()
-                        engine, old = Engine(self.cfg, self.layout, pad, backend), engine
-                        engine.adopt_pending(old)
-                        engine.paused = paused
-                        if hasattr(pad, "set_thresholds"):
-                            pad.set_thresholds(self.cfg.trigger_press, self.cfg.trigger_release)
+                        self.reload()
+                        engine = self._new_engine(engine, pad, backend)
+                        self._apply_to_pad(pad)
                         log.info("Configuración recargada")
 
                 st = pad.poll()
@@ -267,15 +359,25 @@ class Service:
                             cal_last = ev
                         if ev in ("captured", "skipped") and self.cfg.rumble:
                             pad.rumble(0.0, 0.4, 50)
+                        if ev == "outside" and self.cfg.rumble:
+                            pad.rumble(0.5, 0.0, 120)
                         if ev == "done":
-                            cal.save(self.files.layout)
-                            self.layout = Layout.load(self.files.layout)
-                            engine, old = Engine(self.cfg, self.layout, pad, backend), engine
-                            engine.adopt_pending(old)
+                            try:
+                                own = self.files.layout_for(self._aspect or "16x9")
+                                cal.save(own)
+                                with self._load_lock:
+                                    self.layout = Layout.load(own)
+                                engine = self._new_engine(engine, pad, backend)
+                                log.info("Calibración guardada en %s", own.name)
+                            except (LayoutError, OSError, ValueError) as e:
+                                # Se queda el layout anterior; la app sigue andando.
+                                log.error("No pude guardar la calibración: %s", e)
+                                cal_last = "failed"
                             mode, cal = PLAY, None
-                            log.info("Calibración guardada")
+                            engine.ignore_held(st.buttons if st is not None else ())
                         elif ev == "cancelled":
                             mode, cal = PLAY, None
+                            engine.ignore_held(st.buttons if st is not None else ())
                     shown = engine.layer if engine.game_focused else "game"   # sin juego al frente, sin cartel
                     if shown != self._layer_now:
                         self._layer_changed(shown, rect or backend.screen_rect(), pad.name)
@@ -299,6 +401,8 @@ class Service:
                     rect, rect_at = backend.game_rect(self.cfg.window), now
                     if rect is not None:
                         missing_since, windows_logged = now, False
+                        if mode == PLAY:
+                            engine = self._follow_aspect(rect, engine, pad, backend)
                     elif not windows_logged and now - missing_since > 5:
                         windows_logged = True
                         self._log_windows(backend)
@@ -319,12 +423,16 @@ class Service:
                     cal_progress=cal.progress if cal else (0, 0), cal_last=cal_last,
                     cal_key=step.key if step else "",
                     cal_points=tuple((k, x, y) for k, (x, y) in cal.points.items()) if cal else (),
+                    cal_set=cal.which if cal else "game", aspect=self._aspect,
+                    pads=tuple(getattr(pad, "names", ())),
+                    pad_current=getattr(pad, "current", None), latched=engine.bindings.latched,
                     error=err, input_blocked=blocked or engine.cursor.move_blocked, layer=engine.layer, seq=seq,
                 )
                 period = 1 / self.cfg.tick_rate if pad.name else 0.1
                 time.sleep(max(0.0, period - (time.perf_counter() - now)))   # descontar lo que tardó el ciclo
         except Exception as e:  # noqa: BLE001 — la interfaz lo muestra
             log.exception("Fallo en el servicio")
+            crashed = True
             self._status = Status(running=False, error=t("err.crash", err=e), seq=seq + 1)
         finally:
             if self._hint is not None:
@@ -340,3 +448,4 @@ class Service:
                         closer()
                     except Exception:  # noqa: BLE001
                         log.exception("Error al cerrar")
+        return crashed

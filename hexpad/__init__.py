@@ -1,4 +1,4 @@
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 
 # Links públicos del proyecto. Para el botón de donaciones, pegá tu link acá
 # (Cafecito, Ko-fi, PayPal, Mercado Pago...). Si queda vacío, el botón no aparece.

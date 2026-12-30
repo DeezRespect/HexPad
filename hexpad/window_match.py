@@ -14,6 +14,9 @@ BUILTIN_PROCESSES: tuple[str, ...] = ("TFTClient-Win64-Shipping.exe",)   # clien
 # Nunca son el juego aunque el título diga "Teamfight Tactics" (pestañas, Discord...).
 IGNORED_PROCESSES = frozenset({
     "chrome.exe", "msedge.exe", "firefox.exe", "opera.exe", "opera_gx.exe", "brave.exe", "vivaldi.exe",
+    "zen.exe", "arc.exe", "librewolf.exe", "waterfox.exe", "floorp.exe", "thorium.exe", "chromium.exe",
+    "browser.exe", "msedgewebview2.exe", "steamwebhelper.exe", "spotify.exe", "slack.exe", "telegram.exe",
+    "whatsapp.exe", "notepad.exe",
     "explorer.exe", "discord.exe", "obs64.exe", "code.exe", "python.exe", "pythonw.exe", "py.exe",
     "hexpad.exe", "riotclientux.exe", "riotclientservices.exe", "windowsterminal.exe", "powershell.exe", "cmd.exe",
 })
@@ -49,3 +52,15 @@ class WindowMatch:
         best = max(((self.score(w), w.width * w.height, w) for w in windows if w.width > 0 and w.height > 0),
                    key=lambda x: (x[0], x[1]), default=None)
         return best[2] if best and best[0] > 0 else None
+
+
+def takes_focus(current: int, candidate: int) -> bool:
+    """¿La ventana al frente (puntaje `candidate`) es el juego, si ya tenemos una de puntaje `current`?
+
+    `current` es 0 si todavía no hay ventana del juego. Si el juego se encontró por su proceso (2),
+    otra ventana que solo coincide por el título (1), como una guía en un navegador que no está en
+    la lista de ignorados, no es el juego y no lo reemplaza.
+    """
+    if candidate <= 0:
+        return False
+    return not (current == 2 and candidate < 2)

@@ -818,3 +818,153 @@ def test_check_updates_setting_defaults_on_and_old_configs_get_it(tmp_path):
     p = tmp_path / "config.toml"
     p.write_text(text, encoding="utf-8")
     assert config_mod.load(p).check_updates is True
+
+
+# ---------- 1.2.1: revisión de código ----------
+def test_shortcut_click_is_dropped_if_the_stick_interrupts_the_trip(cfg, full_layout):
+    """A2: si el stick corta el viaje a Aceptar, el clic no sale donde haya quedado el cursor."""
+    be, pad = FakeBackend(), FakePad()
+    eng = Engine(cfg, full_layout, pad, be)
+    t = tap(eng, pad, {"LB", "START"}, 0)
+    t = run(eng, pad, [({"Y"}, (0, 0))] + [(set(), (0.8, 0.0))] * 6 + [(set(), (0, 0))] * 40, t)
+    assert not [e for e in be.log if e[0] == "mouse"]
+    assert eng.layer == "menu"                                       # no se cerró como si hubiera aceptado
+
+
+def test_rt_tap_does_not_drop_a_unit_held_with_a(cfg, layout):
+    """M1: A sostiene el clic; tocar y soltar RT (también clic izquierdo) no lo suelta."""
+    be, pad = FakeBackend(), FakePad()
+    eng = Engine(cfg, layout, pad, be)
+    t = run(eng, pad, [({"A"}, (0, 0)), ({"A", "RT"}, (0, 0)), ({"A"}, (0, 0)), ({"A"}, (0, 0))])
+    assert [e for e in be.log if e[0] == "mouse"] == [("mouse", "left", True)]
+    run(eng, pad, [(set(), (0, 0))], t)
+    assert [e for e in be.log if e[0] == "mouse"] == [("mouse", "left", True), ("mouse", "left", False)]
+
+
+def test_rt_toggle_does_not_drop_a_unit_held_with_a(layout):
+    text = (DEFAULTS / "config.toml").read_text(encoding="utf-8").replace("drag_toggle = false", "drag_toggle = true")
+    import tomllib
+    cfg = from_dict(tomllib.loads(text))
+    be, pad = FakeBackend(), FakePad()
+    eng = Engine(cfg, layout, pad, be)
+    run(eng, pad, [({"A"}, (0, 0)), ({"A", "RT"}, (0, 0)), ({"A"}, (0, 0))])
+    assert [e for e in be.log if e[0] == "mouse"] == [("mouse", "left", True)]
+
+
+def test_layer_stays_open_if_a_was_pressed_with_the_game_in_background(cfg, full_layout):
+    be, pad = FakeBackend(), FakePad()
+    eng = Engine(cfg, full_layout, pad, be)
+    t = tap(eng, pad, {"LB", "START"}, 0)
+    t = tap(eng, pad, {"DPAD_UP"}, t)                              # sobre Aceptar, que cierra la capa
+    assert under_cursor(full_layout, be) == ("menu", "accept")
+    be.focused = False
+    t = run(eng, pad, [({"A"}, (0, 0))] * 3, t)
+    be.focused = True
+    run(eng, pad, [({"A"}, (0, 0)), (set(), (0, 0))] + [(set(), (0, 0))] * 5, t)
+    assert eng.layer == "menu" and not [e for e in be.log if e[0] == "mouse"]
+
+
+def test_buttons_held_when_leaving_calibration_do_not_reach_the_game(cfg, layout):
+    """M4: START (cancelar) o A (último punto) no llegan al juego como Esc o clic."""
+    be, pad = FakeBackend(), FakePad()
+    eng = Engine(cfg, layout, pad, be)
+    eng.ignore_held({"START", "A"})
+    t = run(eng, pad, [({"START", "A"}, (0, 0))] * 3 + [(set(), (0, 0))])
+    assert not [e for e in be.log if e[0] in ("key", "mouse")]
+    run(eng, pad, [({"A"}, (0, 0)), (set(), (0, 0))], t)               # después anda normal
+    assert ("mouse", "left", True) in be.log
+
+
+def test_title_only_window_does_not_replace_the_game_found_by_process():
+    from hexpad.window_match import WindowInfo, WindowMatch, takes_focus
+    m = WindowMatch()
+    game = WindowInfo(1, "Teamfight Tactics", "TFTClient-Win64-Shipping.exe", 1920, 1080)
+    guide = WindowInfo(2, "Guía de Teamfight Tactics - Zen", "zen.exe", 1920, 1080)
+    other = WindowInfo(3, "Teamfight Tactics tier list", "someapp.exe", 1920, 1080)
+    assert m.score(game) == 2 and m.score(guide) == 0 and m.score(other) == 1
+    assert not takes_focus(2, m.score(other))          # con el juego encontrado por proceso, no
+    assert takes_focus(0, m.score(other))              # sin juego encontrado, el título sirve
+    assert takes_focus(1, m.score(game)) and takes_focus(2, m.score(game))
+
+
+def test_held_dpad_keeps_advancing_with_a_slow_glide(layout):
+    """Con glide_ms alto, la repetición sigue desde el destino y no desde la mitad del viaje."""
+    import dataclasses
+    import tomllib
+    cfg = from_dict(tomllib.loads((DEFAULTS / "config.toml").read_text(encoding="utf-8")))
+    cfg = dataclasses.replace(cfg, cursor=dataclasses.replace(cfg.cursor, glide_ms=300))
+    be, pad = FakeBackend(), FakePad()
+    eng = Engine(cfg, layout, pad, be)
+    t = run(eng, pad, [({"L3"}, (0, 0)), (set(), (0, 0))] + [(set(), (0, 0))] * 80)
+    for _ in range(6):
+        t = run(eng, pad, [({"DPAD_LEFT"}, (0, 0)), (set(), (0, 0))] + [(set(), (0, 0))] * 80, t)
+    run(eng, pad, [({"DPAD_RIGHT"}, (0, 0))] * 160, t)                 # 0,8 s apretado
+    assert eng._slot.zone == "bench" and eng._slot.index >= 5         # sin el arreglo se queda en 3
+
+
+def test_cursor_returns_to_the_configured_mode_when_every_mode_fails():
+    class Blocked(FakeBackend):
+        def move_to(self, x, y): raise OSError("bloqueado")
+        def move_by(self, dx, dy): raise OSError("bloqueado")
+        def set_cursor(self, x, y): raise OSError("bloqueado")
+    be = Blocked()
+    cur = AnalogCursor(be, CursorSettings(mode="system"))
+    cur.update(0.0, 0.01, (0.9, 0.0), (0.0, 0.0), SCREEN)
+    assert cur.move_blocked and cur.mode == "system"
+
+
+def test_config_rejects_quoted_booleans_and_loose_sections(tmp_path):
+    import tomllib
+    base = (DEFAULTS / "config.toml").read_text(encoding="utf-8")
+    with pytest.raises(ConfigError, match="rumble"):
+        from_dict(tomllib.loads(base.replace("rumble = true", 'rumble = "false"', 1)))
+    with pytest.raises(ConfigError, match="general"):
+        from_dict({"general": 5})
+    p = tmp_path / "config.toml"
+    p.write_text(base, encoding="utf-8-sig")                        # con BOM (Bloc de notas)
+    assert load(p).rumble is True
+
+
+def test_update_file_never_leaves_an_invalid_config(tmp_path):
+    from hexpad import config as config_mod
+    base = (DEFAULTS / "config.toml").read_text(encoding="utf-8")
+    p = tmp_path / "config.toml"
+    p.write_text(base.replace("window_processes = []", 'window_processes = [\n  "a.exe",\n]', 1), encoding="utf-8")
+    before = p.read_text(encoding="utf-8")
+    try:
+        config_mod.update_file(p, "general", "window_processes", ["a.exe", "b.exe"])
+    except ConfigError:
+        assert p.read_text(encoding="utf-8") == before                # no se tocó
+    assert load(p) is not None                                       # siempre queda un archivo que carga
+
+
+# ---------- 1.2.1: segunda pasada ----------
+def test_drag_toggle_a_click_also_drops_what_rt_grabbed(cfg, layout):
+    cfg.drag_toggle = True
+    be, pad = FakeBackend(), FakePad()
+    eng = Engine(cfg, layout, pad, be)
+    t = run(eng, pad, [({"RT"}, (0, 0)), (set(), (0, 0)), ({"A"}, (0, 0)), (set(), (0, 0))])
+    assert clicks(be) == [("mouse", "left", True), ("mouse", "left", False)]
+    run(eng, pad, [({"RT"}, (0, 0)), (set(), (0, 0))], t)         # y el toque siguiente vuelve a agarrar
+    assert clicks(be)[-1] == ("mouse", "left", True)
+
+
+def test_drag_toggle_rt_held_while_a_layer_closes_does_not_stay_down(cfg, full_layout):
+    cfg.drag_toggle = True
+    be, pad = FakeBackend(), FakePad()
+    eng = Engine(cfg, full_layout, pad, be)
+    t = run(eng, pad, [({"LB", "START"}, (0, 0)), (set(), (0, 0))] + [(set(), (0, 0))] * 40)
+    assert eng.layer == "menu"
+    run(eng, pad, [({"RT"}, (0, 0)), ({"RT", "B"}, (0, 0)), ({"RT"}, (0, 0)), (set(), (0, 0))], t)
+    assert eng.layer == "game" and not eng._down
+    assert clicks(be)[-1] == ("mouse", "left", False)
+
+
+def test_shortcut_does_not_click_after_reconnecting(cfg, full_layout):
+    be, pad = FakeBackend(), FakePad()
+    eng = Engine(cfg, full_layout, pad, be)
+    t = run(eng, pad, [({"LB", "START"}, (0, 0)), (set(), (0, 0))] + [(set(), (0, 0))] * 40)
+    t = run(eng, pad, [({"Y"}, (0, 0)), (set(), (0, 0))], t)       # Aceptar, todavía viajando
+    eng.on_disconnect()
+    run(eng, pad, [(set(), (0, 0))] * 40, t + 10)
+    assert clicks(be) == []

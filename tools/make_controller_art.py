@@ -1,6 +1,6 @@
 """Prepara los dibujos de los joysticks para la app.
 
-Entrada: tools/art_src/controller_{ps,xbox}.png (líneas negras sobre fondo transparente).
+Entrada: tools/art_src/controller_{ps,xbox,nintendo}.png (líneas negras sobre fondo transparente).
 Salida (hexpad/assets/):
   controller_<f>.png       líneas en blanco con su transparencia, recortadas
   controller_<f>_body.png  cuerpo relleno con degradé (va debajo de las líneas)
@@ -21,12 +21,13 @@ MARGIN = 8
 ERASE = {
     "ps": [("rect", (470, 470, 556, 538))],                 # logo PS
     "xbox": [("circle", (512, 272, 47))],                   # botón guía con logo (se redibuja limpio)
+    "nintendo": [("rect", (486, 554, 538, 606))],           # botón C: solo está en el de Switch 2 y HexPad no lo lee
 }
 
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    for fam in ("ps", "xbox"):
+    for fam in ERASE:
         a = np.array(Image.open(SRC / f"controller_{fam}.png").convert("RGBA"))[..., 3].astype(np.float32)
         yy, xx = np.mgrid[: a.shape[0], : a.shape[1]]
         for kind, v in ERASE[fam]:

@@ -1,5 +1,53 @@
 # Changelog
 
+## 1.3.0
+
+- **One-handed mode**, left or right (Settings → *One hand*): the whole game with one side of the controller. The stick moves the cursor, the trigger clicks, pressing the stick picks a unit up and drops it, and the second layer opens with a tap instead of holding. The other side does nothing, so bumping it is harmless.
+- **Built-in guide:** six short pages with animated drawings show how to move, buy, carry units and use the layers. It opens the first time and stays in the **?** button at the top. It shows your own controller and buttons, including one-handed mode and any button you changed.
+- **Change buttons from the app:** open *Show controls* and click any button in the drawing. Works on both layers, and each one-handed mode keeps its own buttons.
+- **Profiles:** save your buttons, sensitivity and slots to a `.hexpad` file and load it on another PC, or load a friend's (Settings → *Profile*). Before applying, HexPad shows what would change and lets you choose, and it keeps your previous setup so you can go back.
+- **Second layer with a tap:** optional for two-handed play too. Tap LB/L1 once and the next button uses the second layer.
+- **One calibration per screen shape** (16:9, 16:10, 21:9...). HexPad switches by itself, so moving from a handheld to a monitor doesn't need a new calibration. Your current calibration keeps working for every screen that doesn't have its own.
+- **Calibrate the menu and augments layers** and the Buy XP / Reroll slots, not just the board. Points you skip stay as they were.
+- **Choose the controller** when more than one is connected.
+- **Nintendo controllers:** their own drawing, and the labels now match the buttons. A/B and X/Y were shown swapped.
+- A one-time notice explains that HexPad isn't made or approved by Riot and that you use it at your own risk.
+- The [website](https://deezrespect.github.io/HexPad/) downloads the installer directly, and on a phone it explains that HexPad is for Windows PCs. Each language now has its own page, so search engines can show the right one.
+- The README has a compatibility table with what's been tested so far.
+- Every change is now tested on a real Windows machine before it's published: install, open, check and uninstall.
+- New actions for `config.toml`: `grab` (one tap picks up, another drops) and `none`.
+
+### Fixes
+
+- Fixed: when a new version improved the default slots, people who already had HexPad kept the old ones even if they had never calibrated. Now they get the new ones. Your own calibration is never touched.
+- Fixed: decimal values saved from the app were rounded to 4 digits.
+- Fixed: binding a key of your own (like `key:1`) in `config.toml` left the window empty.
+- Fixed: calibrating with the cursor outside the game (for example on another monitor) saved an impossible point and HexPad stopped. Now that point is rejected with a warning, and the whole layout is checked before the file is replaced.
+- Fixed: if the stick or the mouse interrupted the trip to Accept or Cancel queue, the click still happened wherever the cursor was. Now it's dropped.
+- Fixed: if the background service stopped because of an unexpected error, the window kept saying "Waiting for TFT". Now it restarts by itself (up to 3 times a minute) and otherwise shows "Stopped by an error" with a Restart button.
+- Fixed: a window with "Teamfight Tactics" in its title (a guide in a browser, for example) could be taken for the game even when the real game was already found. More browsers and apps are ignored too.
+- Security: the installer no longer runs the old version's uninstaller as administrator, and the release workflow pins every external action to an exact commit.
+- Fixed: tapping RT while holding ✕ / A to drag dropped the unit.
+- Fixed: hiding the window to the tray during Test controller or calibration left the controller without effect in the game.
+- Fixed: a failed calibration save showed "Windows blocked the input" and got stuck. Now the previous slots are kept and you get a clear message.
+- Fixed: cancelling calibration with START sent Esc to the game, and confirming the last point with A clicked.
+- Fixed: after the cursor got fully blocked, HexPad could stay in a different mouse mode than the one in Settings.
+- Fixed: changing a setting could leave `config.toml` invalid if a list was written over several lines. Now invalid changes are refused and the setting goes back, with a message.
+- Fixed: a section written as a single value, or a file saved with BOM by Notepad, stopped the app from opening. Quoted `"false"` is no longer read as true.
+- Fixed: calibrating while HexPad was paused resumed it, and with `start_paused` it paused it again.
+- Fixed: a quick double click on the last calibration point, with no controller connected, left the calibration stuck on screen.
+- Fixed: with *Drag without holding*, RT pressed inside a layer stayed pressed if the layer closed before you let go.
+- Fixed: if the controller disconnected during an Accept or Cancel queue shortcut, the click happened by itself when it reconnected.
+- Fixed: when two settings were changed in quick succession, a control could jump back to its old value even though the new one was saved.
+- Fixed: a `layout.toml` saved with BOM by Notepad stopped the app from opening.
+- "Detect window" now refuses browsers, Discord and similar apps instead of saying "Done".
+- Links open without administrator permissions.
+- Smaller fixes: holding the D-pad with a slow glide keeps advancing; the layer banner hides when the controller disconnects; a layer no longer closes if you pressed ✕ / A with the game in the background; the console mode keeps running if Windows blocks input.
+
+### Known issues
+
+- With an Xbox controller, the cursor can flicker while dragging. It seems to come from the TFT client; see the README for what to try.
+
 ## 1.2.0
 
 - **New version banner:** when HexPad opens it asks GitHub for the latest release (one request, nothing about you is sent). If there's a newer one with its installer ready, a banner links to the download page. HexPad never downloads or installs anything by itself. Turn it off with *Tell me when there's a new version* in Settings.

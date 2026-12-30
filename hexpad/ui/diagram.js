@@ -19,14 +19,22 @@ const ART = {
     radius: { face: 36, dpad: 24, stick: 72, small: 22, bumper: 44 },
     led: { kind: "ring", x: 495, y: 107, r: 40 },
   },
+  // HexPad nombra los botones por posición: "A" es el de abajo, que acá tiene impresa la B.
+  nintendo: {
+    size: [950, 680],
+    points: { DPAD: [339, 337], DPAD_UP: [339, 290], DPAD_DOWN: [339, 385], DPAD_LEFT: [291, 337], DPAD_RIGHT: [387, 337],
+      Y: [714, 141], X: [640, 206], B: [789, 206], A: [714, 271], BACK: [363, 134], START: [586, 134],
+      LB: [205, 47], RB: [745, 47], LT: [255, 19], RT: [695, 19], LSTICK: [223, 203], RSTICK: [588, 337] },
+    radius: { face: 37, dpad: 24, stick: 62, small: 22, bumper: 44 },
+    led: { kind: "ring", x: 531, y: 206, r: 24 },
+  },
 };
-ART.nintendo = ART.xbox;
 
 const FACE = {
   ps: { A: "#6aa8ff", B: "#ff5c7a", X: "#ff7ad9", Y: "#3fe0b0" },
   xbox: { A: "#4cd964", B: "#ff5c5c", X: "#4a9dff", Y: "#ffcc33" },
+  nintendo: { A: "#dfe5f5", B: "#dfe5f5", X: "#dfe5f5", Y: "#dfe5f5" },     // en estos controles no tienen color
 };
-FACE.nintendo = FACE.xbox;
 const ARROWS = { DPAD_UP: "↑", DPAD_DOWN: "↓", DPAD_LEFT: "←", DPAD_RIGHT: "→" };
 const CAT = { nav: "#0ac8b9", game: "#c8aa6e", system: "#8fa2c8", layer: "#0ac8b9", none: "#5d6984" };
 
@@ -97,8 +105,8 @@ function drawController(svg, fam, aw, cy, vbw) {
   const ah = art.size[1] * s;
   const box = { x: (vbw - aw) / 2, y: cy - ah / 2, w: aw, h: ah };
   const p = svg.id;
-  const famFile = fam === "ps" ? "ps" : "xbox";
-  defs(svg, fam === "ps" ? "ps" : "xbox", box, p);
+  const famFile = ART[fam] ? fam : "xbox";
+  defs(svg, famFile, box, p);
   const P = (btn) => {
     const k = { L3: "LSTICK", R3: "RSTICK" }[btn] || btn;
     const [x, y] = art.points[k];
@@ -147,7 +155,7 @@ function renderControls(svg, ctx) {
   svg.innerHTML = "";
   const VW = 420, VH = 350;
   svg.setAttribute("viewBox", `0 0 ${VW} ${VH}`);
-  const { P } = drawController(svg, fam, 186, 168, VW);
+  const { P, s, art } = drawController(svg, fam, 186, 168, VW);
   const face = FACE[fam] || FACE.xbox;
   const dirs = Object.keys(ARROWS);
   const dpadSame = new Set(dirs.map((d) => items[d].text)).size === 1;
@@ -179,7 +187,11 @@ function renderControls(svg, ctx) {
       const tx = side === "L" ? 108 : VW - 108;
       const sg = side === "L" ? 1 : -1;
       const [px, py] = P(btn);
-      const g = el("g", { class: `callout cat-${info.cat}${info.inherited ? " inherited" : ""}`, "data-btn": btn }, calls);
+      const g = el("g", { class: `callout cat-${info.cat}${info.inherited ? " inherited" : ""}`, "data-btn": btn, tabindex: 0, role: "button" }, calls);
+      if (ctx.onPick) {
+        g.addEventListener("click", () => ctx.onPick(btn));
+        g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); ctx.onPick(btn); } });
+      }
       el("path", { d: `M${tx + sg * 3} ${cy} H${tx + sg * 11} L${px} ${py}`, class: "wire" }, g);
       el("circle", { cx: px, cy: py, r: 4.6, class: "anchor-ring" }, g);
       el("circle", { cx: px, cy: py, r: 2.2, class: "anchor" }, g);
@@ -198,6 +210,12 @@ function renderControls(svg, ctx) {
         ta.textContent = line;
         if (line === "—") ta.classList.add("dim");
       });
+      if (ctx.onPick) {        // zona de clic cómoda: toda la etiqueta, y el botón en el dibujo
+        const wide = Math.max(w, ...lines.map((l) => textWidth(l, info.lines ? 9.8 : 11.5, 400))) + 10;
+        el("rect", { class: "hit", x: side === "L" ? tx - wide + 5 : tx - 5, y: cy - 10, width: wide,
+          height: 24 + lines.length * 13.5 }, g);
+        if (!["L3", "R3"].includes(btn)) el("circle", { class: "hit", cx: px, cy: py, r: Math.max(art.radius[kindOf(btn)] * s, 6) }, g);
+      }
     });
   };
   column(left, "L");

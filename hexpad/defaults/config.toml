@@ -18,6 +18,10 @@ theme = "hextech"               # hextech | gold | arcane
 close_to_tray = true            # al cerrar la ventana, HexPad sigue en la bandeja (junto al reloj)
 rumble = true                   # vibración al cambiar de zona / llegar a un tope
 drag_toggle = false             # RT/R2: un toque agarra y otro suelta, sin mantener el gatillo
+one_hand = "off"                # "left" o "right": todo con un solo lado del joystick
+sticky_layer = false            # la segunda capa se abre con un toque a LB/L1, sin mantenerlo
+controller = "auto"             # qué joystick usar si hay más de uno (se elige en la app)
+notice_seen = false             # ya viste el aviso de que no es una app de Riot
 check_updates = true            # al abrir, avisar si hay una versión nueva (una consulta a GitHub, sin datos tuyos)
 snap_radius = 4.0               # si el cursor está más lejos que esto de una casilla, la cruceta primero "engancha"
 
@@ -60,6 +64,11 @@ buttons = ["LB"]                # mantené LB para la segunda capa
 #   jump:board|bench|shop|items|players   salta a esa zona (vuelve a la última casilla usada)
 #   pause                     activa/desactiva el joystick
 #   layer:menu|augments       abre/cierra una capa con sus propias casillas (B sale)
+#   grab                      un toque agarra y otro suelta (clic izquierdo sin mantener)
+#   none                      nada
+# También se cambian desde la app: "Ver controles" y clic en un botón del dibujo.
+# El modo de una mano trae sus propios botones; lo que cambies ahí se guarda en
+# [bindings_left] o [bindings_right], y estos de acá no se tocan.
 [bindings]
 "A" = "mouse:left"
 "B" = "mouse:right"

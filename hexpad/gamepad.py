@@ -15,6 +15,9 @@ os.environ.setdefault("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1")
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 # Que Ctrl+C cierre el programa en vez de quedar atrapado por SDL.
 os.environ.setdefault("SDL_NO_SIGNAL_HANDLERS", "1")
+# Botones por posición, no por la letra impresa: "A" es siempre el de abajo. En los controles de
+# Nintendo (A a la derecha, B abajo) SDL usa la letra por defecto y los carteles quedaban cruzados.
+os.environ.setdefault("SDL_GAMECONTROLLER_USE_BUTTON_LABELS", "0")
 
 import pygame  # noqa: E402
 from pygame._sdl2 import controller as sdl_controller  # noqa: E402
@@ -43,6 +46,11 @@ class Gamepad:
         self._pad = None
         self._press, self._release = trigger_press, trigger_release
         self._lt_on = self._rt_on = False
+        self._preferred = "auto"
+        self._current: str | None = None         # nombre (con número si hay repetidos) del que se usa
+        self._count = -1
+        self._opened: list = []
+        self.names: tuple[str, ...] = ()         # todos los conectados
         self._scan()
 
     def set_thresholds(self, press: float, release: float) -> None:
@@ -52,13 +60,45 @@ class Gamepad:
     def name(self) -> str | None:
         return self._pad.name if self._pad else None
 
+    def prefer(self, name: str) -> None:
+        """Qué joystick usar si hay más de uno ("auto" = el primero). Si ese no está, se usa otro."""
+        if name != self._preferred:
+            self._preferred = name
+            if name == "auto":
+                self._pad = None                 # vuelve al primero
+            self._scan()
+
+    @property
+    def current(self) -> str | None:
+        """El que se usa, como figura en `names`."""
+        return self._current if self._pad is not None else None
+
     def _scan(self) -> None:
-        for i in range(sdl_controller.get_count()):
+        self._count = sdl_controller.get_count()
+        # Se abren todos: pygame no da el nombre sin abrir, y devuelve el mismo objeto si ya estaba
+        # abierto (cerrar uno para "probar" cerraría también el que se está usando).
+        found: dict[str, object] = {}
+        for i in range(self._count):
             if sdl_controller.is_controller(i):
-                self._pad = sdl_controller.Controller(i)
-                log.info("Joystick conectado: %s", self._pad.name)
-                return
-        self._pad = None
+                pad = sdl_controller.Controller(i)
+                name = pad.name or "?"
+                label, n = name, 2
+                while label in found:                    # dos iguales: "DualSense", "DualSense (2)"
+                    label, n = f"{name} ({n})", n + 1
+                found[label] = pad
+        self.names, self._opened = tuple(found), list(found.values())
+        if not found:
+            self._pad = self._current = None
+            return
+        want = self._preferred if self._preferred in found else None
+        now = next((label for label, pad in found.items() if pad is self._pad), None)
+        if now is not None and want in (None, now):
+            self._current = now                          # el que estaba sigue bien
+            return
+        self._current = want or next(iter(found))
+        self._pad = found[self._current]
+        self._lt_on = self._rt_on = False
+        log.info("Joystick conectado: %s", self._current)
 
     def poll(self) -> PadState | None:
         for ev in pygame.event.get():
@@ -67,7 +107,7 @@ class Gamepad:
         if self._pad is not None and not self._pad.attached():
             log.warning("Joystick desconectado")
             self._pad = None
-        if self._pad is None:
+        if self._pad is None or sdl_controller.get_count() != self._count:    # se conectó o se fue alguno
             self._scan()
         if self._pad is None:
             return None

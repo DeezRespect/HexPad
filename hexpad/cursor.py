@@ -148,6 +148,7 @@ class AnalogCursor:
                 except OSError:
                     continue
             else:
+                self.mode = self.s.mode       # nada funcionó: volver al modo configurado, no quedar en el último probado
                 self._mark_blocked()
         self._pos = (x, y)
 

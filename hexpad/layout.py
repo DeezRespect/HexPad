@@ -36,6 +36,8 @@ LINKS = {
     ("augments", "reroll3"): {"down": "hide"},
     ("augments", "hide"): {"up": "reroll2", "left": "reroll1", "right": "reroll3"},
 }
+# Proporciones de pantalla conocidas. Cada una puede tener su propia calibración.
+ASPECTS = {"16x9": 16 / 9, "16x10": 16 / 10, "21x9": 2.38, "32x9": 32 / 9, "4x3": 4 / 3, "3x2": 3 / 2, "5x4": 5 / 4}
 ASPECT = 16 / 9            # relación de aspecto por defecto; el motor la ajusta a la ventana real del juego
 MAX_COUNT = 40             # casillas por fila o zona: más que esto es un archivo roto
 _DIRS = {"up": (0.0, -1.0), "down": (0.0, 1.0), "left": (-1.0, 0.0), "right": (1.0, 0.0)}
@@ -45,6 +47,20 @@ CONE = 2.0             # desvío máximo permitido = avance * CONE
 
 class LayoutError(ValueError):
     pass
+
+
+def aspect_key(width: int, height: int) -> str:
+    """Nombre de la proporción de una ventana: "16x9", "16x10"... o el número ("1.9") si no es ninguna."""
+    if width <= 0 or height <= 0:
+        return "16x9"
+    ratio = width / height
+    name, value = min(ASPECTS.items(), key=lambda kv: abs(kv[1] - ratio) / kv[1])
+    return name if abs(value - ratio) / value <= 0.03 else f"{ratio:.1f}"
+
+
+def read_toml(path: Path) -> dict:
+    """Lee un TOML aceptando el BOM que a veces agrega el Bloc de notas (tomllib lo rechaza)."""
+    return tomllib.loads(Path(path).read_text(encoding="utf-8-sig"))
 
 
 @dataclass(frozen=True)
@@ -155,14 +171,12 @@ class Layout:
     def load(cls, path: Path, defaults: Path | None = None) -> Layout:
         """Lee el layout. Las zonas con nombre que falten, o puntos que falten dentro de ellas
         (archivos de versiones viejas), salen de fábrica. El archivo del usuario no se toca."""
-        with open(path, "rb") as f:
-            data = tomllib.load(f)
+        data = read_toml(path)
         if defaults is None:
             from .paths import DEFAULTS
             defaults = DEFAULTS / "layout.toml"
         if Path(defaults).resolve() != Path(path).resolve() and Path(defaults).exists():
-            with open(defaults, "rb") as f:
-                factory = tomllib.load(f)
+            factory = read_toml(defaults)
             for zone in NAMED_ZONES:
                 if not isinstance(factory.get(zone), dict):
                     continue

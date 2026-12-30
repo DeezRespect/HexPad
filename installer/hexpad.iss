@@ -61,7 +61,9 @@ begin
   if RegQueryStringValue(HKCU, OldKey, 'UninstallString', Cmd) then
   begin
     Log('Desinstalando la versión por usuario: ' + Cmd);
-    Exec(RemoveQuotes(Cmd), '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE,
+    // Sin elevar: ese comando sale de HKCU, que cualquier programa del usuario puede cambiar.
+    // Una desinstalación por usuario no necesita administrador.
+    ExecAsOriginalUser(RemoveQuotes(Cmd), '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE,
          ewWaitUntilTerminated, Code);
   end;
 end;

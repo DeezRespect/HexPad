@@ -14,6 +14,7 @@
       <h1>HexPad</h1>
       <p class="sub" data-t="app.subtitle"></p>
     </div>
+    <button class="help" id="btn-help" data-title="g.help">?</button>
   </header>
 
   <div id="toast" class="toast"></div>
@@ -25,6 +26,11 @@
       <button class="btn danger" id="btn-admin" data-t="admin.button"></button>
     </div>
 
+    <div id="stopped" class="card banner hidden">
+      <div class="banner-text" data-t="stopped.text"></div>
+      <button class="btn danger" id="btn-restart" data-t="stopped.button"></button>
+    </div>
+
     <div id="update" class="card banner update hidden">
       <div class="banner-text" id="update-text"></div>
       <button class="btn primary" id="btn-update" data-t="update.get"></button>
@@ -32,7 +38,8 @@
     </div>
 
     <div class="card status">
-      <div class="row"><span class="dot" id="dot-pad"></span><span class="k" data-t="status.pad"></span><span class="v" id="v-pad"></span></div>
+      <div class="row"><span class="dot" id="dot-pad"></span><span class="k" data-t="status.pad"></span><span class="v" id="v-pad"></span>
+        <select class="select hidden" id="pad-select"></select></div>
       <div class="row"><span class="dot" id="dot-game"></span><span class="k" data-t="status.game"></span><span class="v" id="v-game"></span>
         <button class="pill" id="btn-detect" data-t="game.detect"></button></div>
       <div class="row"><span class="dot" id="dot-state"></span><span class="k" data-t="status.state"></span><span class="v" id="v-state"></span></div>
@@ -58,12 +65,17 @@
         <label class="switch"><input type="checkbox" data-setting="rumble"><i></i><span data-t="settings.rumble"></span></label>
         <label class="switch"><input type="checkbox" data-setting="focus"><i></i><span data-t="settings.focus"></span></label>
         <label class="switch"><input type="checkbox" data-setting="tray"><i></i><span data-t="settings.tray"></span></label>
-        <label class="switch"><input type="checkbox" data-setting="drag"><i></i><span data-t="settings.drag"></span></label>
+        <label class="switch two-hands"><input type="checkbox" data-setting="sticky"><i></i><span data-t="settings.sticky"></span></label>
+        <label class="switch two-hands"><input type="checkbox" data-setting="drag"><i></i><span data-t="settings.drag"></span></label>
         <label class="switch"><input type="checkbox" data-setting="updates"><i></i><span data-t="settings.updates"></span></label>
       </div>
+      <div class="seg-row"><span data-t="settings.onehand"></span><div class="seg" id="seg-onehand"></div></div>
       <div class="seg-row"><span data-t="settings.mouse"></span><div class="seg" id="seg-mouse"></div></div>
       <div class="seg-row"><span data-t="settings.theme"></span><div class="seg" id="seg-theme"></div></div>
       <div class="seg-row"><span data-t="settings.lang"></span><div class="seg" id="seg-lang"></div></div>
+      <div class="seg-row"><span data-t="profile.label"></span>
+        <button class="pill" id="btn-prof-save" data-t="profile.save"></button>
+        <button class="pill" id="btn-prof-open" data-t="profile.open"></button></div>
       <div class="reset-row"><button class="link" id="btn-diag" data-t="btn.diag"></button><button class="link reroll" id="btn-reset" data-t="btn.reset"></button></div>
     </div>
   </section>
@@ -83,6 +95,10 @@
       </div>
       <div class="inherit-note hidden" id="inherit-note" data-t="ctl.inherited"></div>
       <div class="hint" id="layer-hint"></div>
+      <div class="editor">
+        <div class="editor-head"><span id="edit-msg" data-t="edit.pick"></span><button class="link reroll" id="btn-edit-reset" data-t="edit.reset"></button></div>
+        <div id="edit-rows"></div>
+      </div>
     </div>
     <button class="btn ghost back" data-back data-t="btn.back"></button>
   </section>
@@ -101,15 +117,39 @@
   <!-- ============ CALIBRAR ============ -->
   <section class="view" data-view="calibrate">
     <div class="card cal">
-      <h2 class="big" data-t="cal.title"></h2>
+      <div class="card-head"><h2 class="big" data-t="cal.title"></h2><div class="seg" id="seg-cal"></div></div>
       <p class="muted" data-t="cal.intro"></p>
+      <p class="muted hidden" id="cal-partial" data-t="cal.partial"></p>
       <div class="progress"><div id="cal-bar"></div></div>
       <div class="cal-step" id="cal-n"></div>
       <div class="cal-prompt" id="cal-prompt"></div>
-      <div class="badge hidden" id="cal-opt" data-t="cal.optional"></div>
+      <div class="badge hidden" id="cal-opt"></div>
       <div class="keys" id="cal-keys"></div>
     </div>
     <button class="btn ghost back" data-back data-t="btn.back"></button>
+  </section>
+
+  <!-- ============ GUÍA ============ -->
+  <section class="view" data-view="guide">
+    <div class="card guide">
+      <div class="guide-body">
+        <h2 class="big" id="guide-title"></h2>
+        <p class="guide-text" id="guide-text"></p>
+        <div id="guide-scene"></div>
+        <div id="guide-rows"></div>
+        <div id="guide-choose">
+          <b data-t="g.hand.ask"></b>
+          <div class="seg" id="seg-guide-hand"></div>
+          <p class="muted" data-t="g.hand.note"></p>
+        </div>
+      </div>
+      <div class="guide-nav">
+        <button class="link" id="guide-close" data-t="g.close"></button>
+        <div id="guide-dots"></div>
+        <button class="btn ghost" id="guide-prev" data-t="g.prev"></button>
+        <button class="btn primary" id="guide-next"></button>
+      </div>
+    </div>
   </section>
 
   <footer class="foot">
@@ -120,9 +160,11 @@
   </footer>
 </div>
 
-<div class="modal hidden" id="modal">
+<div class="modal hidden" id="modal" role="dialog" aria-modal="true">
   <div class="card modal-box">
+    <h2 class="big hidden" id="modal-title"></h2>
     <p id="modal-text"></p>
+    <div id="modal-extra"></div>
     <div class="modal-actions">
       <button class="btn ghost" id="modal-no"></button>
       <button class="btn primary" id="modal-yes"></button>
@@ -131,6 +173,8 @@
 </div>
 
 <script src="diagram.js"></script>
+<script src="guide.js"></script>
+<script src="profiles.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

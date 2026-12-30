@@ -19,7 +19,7 @@ Xbox · PlayStation · Switch Pro · genéricos. Sin drivers, sin scripts, sin i
 
 ## Descarga
 
-Entrá a **[Releases](https://github.com/DeezRespect/hexpad/releases/latest)** y bajá uno:
+**[Bajalo directo desde la página de HexPad](https://deezrespect.github.io/HexPad/es/)**, o entrá a [Releases](https://github.com/DeezRespect/hexpad/releases/latest) y elegí uno:
 
 | Archivo | Para quién |
 |---|---|
@@ -38,7 +38,11 @@ Entrá a **[Releases](https://github.com/DeezRespect/hexpad/releases/latest)** y
 2. En TFT: **Opciones → Video → Modo de ventana: Sin bordes**.
 3. Jugá. La ventana muestra un punto verde cuando detecta el joystick y el juego.
 
-Si el cursor no cae justo en las casillas, tocá **Calibrar casillas** una vez (tarda unos 2 minutos).
+La primera vez se abre una guía corta con dibujos, que muestra los botones de tu control. Después queda en el botón **?** de arriba.
+
+<p align="center"><img src="docs/guide-es.png" width="380" alt="Guía de HexPad: comprar y mover unidades"></p>
+
+**No hace falta calibrar:** las casillas ya vienen puestas. Solo si el cursor cae corrido, algo que puede pasar en pantallas que no son 16:9, tocá **Calibrar casillas** una vez (tarda unos 2 minutos).
 
 ## Controles
 
@@ -76,25 +80,73 @@ Los nombres se adaptan a tu control: HexPad detecta si es de Xbox, PlayStation o
 - **Buscar partida:** LB + Menu → A (Play) → ← → A (modo) → A (Start) → cuando aparece la partida: Y / △ (Aceptar)
 - **Elegir una mejora:** LB + A → ← / → → A
 
-Todos los botones se pueden cambiar en `config.toml` (botón **Abrir carpeta de ajustes** en la app).
+**Cambiar botones.** Tocá **Ver controles** y hacé clic en cualquier botón del dibujo para elegir qué hace, en la capa base o en la segunda. **Botones de fábrica** los devuelve como venían. También se puede en `config.toml` (**Abrir carpeta de ajustes**).
+
+## Jugar con una mano
+
+En Ajustes, **Usar una mano** pasa todo a un solo lado del joystick. El otro lado queda sin función, para que un roce no haga nada.
+
+<p align="center"><img src="docs/onehand-es.png" width="380" alt="Controles del modo de una mano, izquierda"></p>
+
+| Mano izquierda | Mano derecha | Acción |
+|---|---|---|
+| Stick izquierdo | Stick derecho | Mover el cursor (lento si mantenés L1 / R1) |
+| D-pad | △ ✕ □ ○ / Y A X B | Saltar entre casillas |
+| L2 / LT | R2 / RT | Clic · mantener para arrastrar |
+| L3 | R3 | **Agarrar con un toque, soltar con otro** · en el menú, aceptar la partida |
+| Create / View | Options / Menu | Capa de mejoras · dentro de una capa, salir |
+| **L1 / LB** y después una flecha | **R1 / RB** y después una flecha | Tablero ↑ · tienda ↓ · objetos ← · jugadores → |
+| **L1** y después L2 | **R1** y después R2 | Actualizar la tienda |
+| **L1** y después L3 | **R1** y después R3 | Comprar experiencia |
+| **L1** y después Create | **R1** y después Options | Capa de menú |
+
+L1 / R1 no hace falta mantenerlo: lo tocás una vez, vibra, y el próximo botón usa la segunda capa (otro toque lo cancela). **Vender:** L3 para agarrar, L1 y ↓ para ir a la tienda, L3 para soltar. Los botones de cada mano se cambian igual que los demás y se guardan aparte.
+
+Si jugás con las dos manos pero te cuesta mantener botones, **Segunda capa con un toque** y **Arrastrar sin mantener el gatillo derecho** se activan por separado.
+
+## Guardar y compartir tu configuración
+
+En Ajustes, **Perfil → Guardar en archivo** crea un archivo `.hexpad` con tus botones, la sensibilidad y las casillas que calibraste. Sirve de copia de seguridad, para llevarlo a otra PC o para pasárselo a alguien.
+
+**Cargar archivo** primero te muestra qué cambiaría y te deja elegir qué aplicar: botones y ajustes, casillas, o las dos cosas. Lo que tenías antes queda en la carpeta de ajustes como `perfil-anterior.hexpad`, así que siempre podés volver.
+
+Un perfil no puede ejecutar nada. HexPad revisa cada valor antes de usarlo, y lo que es propio de cada PC (ventana del juego, idioma, joystick elegido) no se incluye.
 
 ## Características
 
-- **Funciona con cualquier joystick** gracias a SDL2: Xbox, DualShock 4, DualSense, Switch Pro y genéricos. Lo podés conectar con la app abierta.
+- **Pensado para la mayoría de los joysticks**, que lee con SDL2: Xbox, PlayStation, Switch Pro y genéricos ([qué está probado](#compatibilidad)). Lo podés conectar con la app abierta.
 - **D-pad inteligente**: navega por todas las casillas de la pantalla, incluidas las filas hexagonales desfasadas del tablero.
 - **Cursor analógico** con zona muerta radial, curva de respuesta, precisión subpíxel y stick derecho para apuntar fino.
 - **Arrastrar y soltar** con el joystick.
-- **Calibración guiada** con el mismo joystick: marcás 12 puntos y calcula el resto.
+- **Calibración guiada** con el mismo joystick: marcás 12 puntos (hay 6 más, opcionales) y calcula el resto. El menú y las mejoras se calibran aparte.
+- **Modo de una mano**, izquierda o derecha, y todos los botones se cambian desde la app.
 - **Ver casillas**: las dibuja encima del juego para comprobar la calibración.
 - **Seguro**: solo actúa con TFT en primer plano y suelta todas las teclas si hacés alt-tab.
-- **Cualquier resolución, escalado de Windows y varios monitores**: lee la ventana del juego, así que no hay que configurar nada.
+- **Cualquier resolución, escalado de Windows y varios monitores**: lee la ventana del juego, así que no hay que configurar nada. Las casillas de fábrica están hechas para 16:9; en pantallas 16:10 o ultrawide, usá **Calibrar casillas** una vez. Cada proporción de pantalla guarda su propia calibración y HexPad usa la que corresponde: podés pasar de una portátil 16:10 al monitor sin recalibrar.
 - Vibración al cambiar de zona, español e inglés, y ajustes que se mantienen entre actualizaciones.
 
-## Controles probados
+## Compatibilidad
 
-- DualSense (PS5)
+Acá va solo lo que alguien probó de verdad. Si tu control dice "sin confirmar", no significa que falle: todavía nadie lo reportó.
 
-¿Usás HexPad con otro control o con una portátil como la ROG Ally? [Contanos cómo te anduvo](https://github.com/DeezRespect/hexpad/issues/new/choose) y lo sumamos acá.
+| Control | Estado | Notas |
+|---|---|---|
+| DualSense (PS5) | ✅ Funciona | Probado en partidas reales con Windows 11. |
+| DualShock 4 (PS4) | ✅ Funciona | Lo reportó un usuario, diciembre de 2026. |
+| Switch Pro (original) | ✅ Funciona | Lo reportó un usuario, diciembre de 2026. |
+| Xbox One | ⚠️ Funciona, con un problema | El cursor puede parpadear, por ejemplo al arrastrar una unidad. [Qué probar](#xbox-parpadeo). |
+| Xbox Series / 360 | ❔ Sin confirmar | Pueden tener el mismo problema que el de Xbox One. |
+| ROG Ally, Legion Go y otras portátiles con Windows | ❔ Sin confirmar | En pantallas 16:10, calibrá las casillas una vez. |
+| Controles genéricos | ❔ Sin confirmar | Depende del modelo: **Probar joystick** muestra si reconoce cada botón. |
+| Switch 2 Pro | ❌ No funciona | La librería que usa HexPad para leer controles (SDL2) no lo reconoce. |
+
+| Sistema | Estado |
+|---|---|
+| Windows 11 | ✅ Funciona |
+| Windows 10 | ❔ Sin confirmar |
+| Mac y Linux | ❌ No disponible |
+
+**¿El tuyo no está o figura sin confirmar?** [Contanos cómo te anduvo](https://github.com/DeezRespect/hexpad/issues/new/choose) (lleva un minuto) y lo sumamos acá.
 
 ## Preguntas frecuentes
 
@@ -105,7 +157,7 @@ Todos los botones se pueden cambiar en `config.toml` (botón **Abrir carpeta de 
 - **Manda la entrada con funciones estándar de Windows:** `SendInput` para teclas y clics, y `SetCursorPos` para ubicar el cursor. Steam Input y DS4Windows funcionan igual.
 - **Busca la ventana del juego** por el nombre del proceso y el título, y lee su posición y tamaño. Solo actúa cuando TFT está al frente y suelta todas las teclas cuando hacés alt-tab.
 - **Corre como administrador** porque el cliente de TFT también lo hace. Sin eso, Windows bloquea la entrada de HexPad.
-- **Un botón es una acción.** Nada de macros ni decisiones automáticas.
+- **Un botón es una acción.** Nada de macros ni decisiones automáticas. Los únicos atajos son Aceptar y Cancelar cola en la capa de menú: un toque lleva el cursor a ese botón y hace clic, lo mismo que harías con el mouse.
 - **No** lee ni escribe la memoria del juego, no inyecta código ni DLLs, no instala drivers, no se engancha al juego y no lee la pantalla.
 
 Última prueba con el cliente actual: diciembre de 2026.
@@ -121,6 +173,10 @@ Todos los botones se pueden cambiar en `config.toml` (botón **Abrir carpeta de 
 **Las casillas quedaron corridas después de un parche.** Volvé a **Calibrar casillas**. Si las de fábrica están corridas para todos, abrí un [issue de "casillas corridas tras un parche"](https://github.com/DeezRespect/hexpad/issues/new/choose) con una captura y tu diagnóstico.
 
 **No detecta TFT.** Abrí el juego, tocá **Detectar ventana** en HexPad y hacé clic en la ventana de TFT antes de 5 segundos. HexPad se la acuerda, y así sigue funcionando aunque Riot vuelva a cambiar el cliente.
+
+<a id="xbox-parpadeo"></a>**El cursor parpadea con mi control de Xbox.** Parece que el cliente de TFT reacciona solo a los controles de Xbox: un usuario reportó que le pasa hasta con HexPad cerrado, y que no le pasa con un DualShock ni con un Switch Pro. En Ajustes, probá **Modo del mouse → Relativo** o **Absoluto** y [contanos si mejora](https://github.com/DeezRespect/hexpad/issues/new/choose). Si no, por ahora usá otro control.
+
+**Tengo más de un joystick conectado.** Aparece una lista en la fila **Joystick** para elegir cuál usar. Si no elegís, HexPad usa el primero. Si ves uno repetido, puede ser el control virtual de Steam Input.
 
 **No detecta el joystick.** Usá **Probar joystick**. Si Steam está abierto, Steam Input puede estar quedándose con el control: cerrá Steam o desactivá Steam Input para ese control.
 

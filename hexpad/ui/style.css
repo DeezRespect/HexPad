@@ -119,7 +119,7 @@ h2.big::before { display: none; }
 @keyframes in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
 /* ---------- estado ---------- */
-.status { padding: 14px 18px; display: grid; gap: 10px; }
+.status { padding: 14px 18px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .row { display: flex; align-items: center; gap: 12px; min-height: 26px; }
 .dot { width: 11px; height: 12px; background: var(--muted); flex: none; transition: .2s;
   clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
@@ -197,8 +197,8 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px;
   background: linear-gradient(180deg, var(--gold-2), var(--gold));
   clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
 .toggles { display: flex; gap: 10px 22px; flex-wrap: wrap; }
-.switch { display: flex; align-items: center; gap: 9px; font-size: 13.5px; cursor: pointer; }
-.switch input { display: none; }
+.switch { position: relative; display: flex; align-items: center; gap: 9px; font-size: 13.5px; cursor: pointer; }
+.switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }   /* invisible, pero se llega con Tab */
 .switch i { width: 34px; height: 18px; border-radius: 99px; background: rgba(255, 255, 255, .1); position: relative; transition: .2s; flex: none;
   box-shadow: inset 0 0 0 1px var(--line-2); }
 .switch i::after { content: ""; position: absolute; left: 3px; top: 3px; width: 12px; height: 12px; border-radius: 50%; background: #c9cfdc; transition: .2s; }
@@ -245,6 +245,95 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px;
 .kchip { font-style: normal; min-width: 26px; height: 22px; padding: 0 7px; border-radius: 4px; display: inline-grid; place-items: center;
   font-weight: 700; font-size: 12px; color: var(--gold-2); background: rgba(255, 255, 255, .05); box-shadow: inset 0 0 0 1px var(--gold); }
 
+/* ---------- editor de botones y listas ---------- */
+.select { font: inherit; font-size: 13px; font-weight: 600; color: var(--text); background: var(--card-solid); cursor: pointer;
+  border: 1px solid var(--line-2); border-radius: 5px; padding: 5px 8px; min-width: 0; max-width: 100%; }
+.select:hover { border-color: var(--gold); }
+.select optgroup { color: var(--muted); font-weight: 700; }
+.select option { color: var(--text); font-weight: 500; }
+#pad-select { flex: 1; font-size: 13.5px; padding: 3px 6px; margin-left: -7px; text-overflow: ellipsis; }
+.editor { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
+.editor-head .link { flex: none; white-space: nowrap; }
+.editor-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 12.5px; color: var(--muted); }
+#edit-rows { display: grid; gap: 7px; }
+.edit-row { display: grid; grid-template-columns: 104px 1fr; align-items: center; gap: 10px; }
+.callout { cursor: pointer; outline: none; }
+.callout .wire { pointer-events: none; }
+.hit { fill: transparent; }
+.callout:hover .chip rect, .callout:focus-visible .chip rect { stroke: var(--gold-2); stroke-opacity: 1; stroke-width: 1.6; }
+.callout:hover .act { fill: var(--gold-2); }
+.callout.editing { opacity: 1; }
+.callout.editing .chip rect { stroke: var(--gold-2); stroke-opacity: 1; stroke-width: 2; }
+button:focus-visible, .select:focus-visible, .switch input:focus-visible + i { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- guía ---------- */
+.help { margin-left: auto; align-self: center; flex: none; width: 40px; height: 44px; display: grid; place-items: center; position: relative;
+  font-family: var(--display); font-weight: 800; font-size: 20px; color: var(--gold-2); transition: .15s;
+  background: linear-gradient(180deg, var(--gold), var(--gold-3)); clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
+.help::before { content: ""; position: absolute; inset: 1.6px; z-index: -1; background: var(--card-solid); clip-path: inherit; transition: .15s; }
+.help { isolation: isolate; }
+.help:hover::before, .help.on::before { background: color-mix(in srgb, var(--gold) 38%, var(--card-solid)); }
+.help:focus-visible { outline: none; }
+.help:focus-visible::before { background: var(--accent); }
+.guide { flex: 1; min-height: 0; padding: 18px 20px 14px; display: flex; flex-direction: column; gap: 12px; }
+.guide-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+.guide-body::-webkit-scrollbar { width: 6px; }
+.guide-body::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 99px; }
+.guide-text { font-size: 14.5px; line-height: 1.5; min-height: 65px; }
+#guide-scene { flex: none; border-radius: 8px; background: rgba(0, 0, 0, .28); box-shadow: inset 0 0 0 1px var(--line); padding: 6px; }
+#guide-scene > svg { display: block; width: 100%; height: auto; max-height: 38vh; }
+#guide-rows { display: grid; gap: 9px; }
+#guide-rows > div { display: grid; grid-template-columns: 128px 1fr; align-items: center; gap: 12px; font-size: 14px; }
+#guide-rows > div.glink { grid-template-columns: 1fr auto; padding: 12px 14px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line-2); line-height: 1.4; }
+.gkeys { display: flex; align-items: center; justify-content: flex-end; gap: 5px; color: var(--muted); font-size: 12px; }
+.gkeys .kchip { white-space: nowrap; transition: .1s; }
+.gkeys .kchip.on { background: var(--accent); color: #061016 !important; box-shadow: 0 0 12px rgba(var(--accent-rgb), .7); }
+#guide-choose { display: grid; justify-items: start; gap: 8px; font-size: 14px; }
+#guide-choose .muted { margin: 0; }
+.guide-nav { flex: none; display: flex; align-items: center; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+#guide-dots { flex: 1; display: flex; justify-content: center; gap: 2px; }
+#guide-dots button { width: 18px; height: 22px; display: grid; place-items: center; }
+#guide-dots button::before { content: ""; width: 9px; height: 10px; background: var(--line-2); transition: .15s;
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
+#guide-dots button.on::before { background: var(--gold); }
+#guide-prev.off { visibility: hidden; }
+.gb path, .gb rect, .gb circle { fill: rgba(255, 255, 255, .035); stroke: var(--muted); stroke-opacity: .5; stroke-width: 1; }
+.gb .card-face { fill: var(--gold); fill-opacity: .55; stroke: none; transition: opacity .2s; }
+.gb .card-line { fill: var(--muted); fill-opacity: .5; stroke: none; }
+.gcur { transition: transform .28s cubic-bezier(.2, .8, .3, 1); }
+.gring { fill: rgba(var(--accent-rgb), .16); stroke: var(--accent); stroke-width: 2; }
+.garrow { fill: #fff; stroke: #10182a; stroke-width: 1; stroke-linejoin: round; }
+.gunit { fill: var(--gold); stroke: var(--gold-2); stroke-width: 1.5; transition: transform .28s cubic-bezier(.2, .8, .3, 1), opacity .2s; }
+.gpress { fill: var(--gold-2); font-size: 15px; font-weight: 700; font-family: var(--font); }
+.gtag { fill: rgba(var(--accent-rgb), .14); stroke: var(--accent); stroke-width: 1.4; }
+#guide-pad .glow.on { opacity: 1; stroke: var(--gold-2); stroke-width: 5; }
+.gcap { fill: var(--muted); font-size: 12.5px; font-weight: 600; font-family: var(--font); }
+.gscreen { fill: rgba(0, 0, 0, .3); stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; }
+.gflow { stroke: var(--accent); stroke-width: 2.4; stroke-linecap: round; stroke-dasharray: 1 8; animation: gflow .7s linear infinite; }
+@keyframes gflow { to { stroke-dashoffset: -9; } }
+.gveil { fill: rgba(3, 6, 14, .74); transition: opacity .2s; }
+.gpop { transition: opacity .2s; }
+.gcard { fill: var(--card-solid); stroke: var(--muted); stroke-width: 1.2; transition: stroke .2s; }
+.gover.open .gcard { stroke: var(--accent); }
+.gcard-ico { fill: var(--gold); fill-opacity: .5; }
+.gcard-txt { stroke: var(--muted); stroke-width: 3; stroke-linecap: round; opacity: .6; }
+.gcard-t, .gaccept-t { font-size: 11px; font-weight: 700; font-family: var(--font); fill: var(--text); }
+.gaccept { fill: var(--gold); }
+.gaccept-t { fill: #1a1206; }
+@media (prefers-reduced-motion: reduce) { .gflow { animation: none; } .gcur, .gunit { transition: none; } }
+
+/* ---------- perfiles ---------- */
+.profile { display: grid; gap: 11px; font-size: 13.5px; max-height: 58vh; overflow-y: auto; padding-right: 4px; }
+.profile .muted { margin: 0; font-size: 12.5px; }
+.profile .switch span { line-height: 1.35; }
+.profile small { display: block; color: var(--muted); font-size: 12px; }
+.plist { display: grid; gap: 6px; padding: 10px 12px; border-radius: 6px; background: rgba(0, 0, 0, .25); transition: opacity .15s; }
+.plist.off { opacity: .35; }
+.prow { display: grid; grid-template-columns: minmax(0, 104px) minmax(0, 1fr); gap: 10px; align-items: center; font-size: 12.5px; line-height: 1.35; }
+.prow .gkeys { justify-content: flex-start; }
+.prow s { color: var(--muted); text-decoration: none; }
+.pwarn { color: var(--gold-2); font-size: 12.5px; line-height: 1.4; }
+
 /* ---------- toast, pie, modal ---------- */
 .toast { position: fixed; left: 50%; top: 14px; transform: translate(-50%, -160%); z-index: 10; max-width: 88%;
   padding: 10px 18px; border-radius: 6px; font-weight: 600; font-size: 13.5px; color: #071018;
@@ -258,7 +347,10 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px;
 
 .modal { position: fixed; inset: 0; background: rgba(2, 4, 10, .7); display: grid; place-items: center; z-index: 20; animation: in .15s; }
 .modal-box { width: min(380px, 88%); padding: 20px; }
+.modal-box h2 { margin-bottom: 10px; }
 .modal-box p { line-height: 1.5; font-size: 14px; }
+.modal-box p:empty { display: none; }
+.modal-box h2 { overflow-wrap: anywhere; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
 
 /* ---------- SVG del joystick ---------- */
@@ -308,4 +400,11 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px;
   .logo { width: 46px; height: 46px; }
   h1 { font-size: 27px; }
   .sub { margin-top: 4px; font-size: 12.5px; }
+  .guide { padding: 12px 16px 10px; gap: 8px; }
+  .guide-body { gap: 8px; }
+  .guide-text { font-size: 13.5px; line-height: 1.4; min-height: 0; }
+  #guide-scene > svg { max-height: 25vh; }
+  #guide-rows { gap: 5px; }
+  #guide-rows > div { font-size: 13px; }
+  .guide-nav { padding-top: 8px; }
 }

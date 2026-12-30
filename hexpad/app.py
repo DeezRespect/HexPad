@@ -6,6 +6,7 @@ Las acciones (calibrar, ajustes, etc.) son métodos de Api.
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import subprocess
@@ -16,13 +17,14 @@ import webbrowser
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import DONATE_URL, REPO_URL, __version__
+from . import DONATE_URL, REPO_URL, __version__, onehand
 from . import config as config_mod
 from .bindings import BUTTONS, Action
 from .i18n import LANGUAGES, STRINGS, current, set_language, t
 from .layout import LayoutError
-from .paths import UserFiles
-from .service import CALIBRATE, PADTEST, Service
+from .paths import DEFAULTS, UserFiles
+from .profile_api import ProfileApi
+from .service import CALIBRATE, PADTEST, PLAY, Service
 
 UI_DIR = Path(__file__).resolve().parent / "ui"
 log = logging.getLogger(__name__)
@@ -69,10 +71,34 @@ def short_label(a: Action | None) -> str:
     return t(k) if k in table else a.kind
 
 
+# Acciones que ofrece el editor de botones, en orden y por grupo.
+ACTION_CHOICES = {
+    "game": ("mouse:left", "grab", "mouse:right", "key:reroll", "key:buy_xp", "key:sell", "key:place"),
+    "nav": ("snap:up", "snap:down", "snap:left", "snap:right", "jump:board", "jump:bench", "jump:shop",
+            "jump:items", "jump:players", "layer:menu", "layer:augments"),
+    "system": ("key:prev_board", "key:next_board", "key:center_camera", "key:menu", "pause", "none"),
+}
+
+
+def action_choices(extra) -> list[dict]:
+    """[{group, items: [[valor, texto]]}] para el editor. extra: acciones propias del usuario (p. ej. key:1)."""
+    groups = [{"group": t(f"legend.{g}"), "items": [[v, t("act." + v.replace(":", "."))] for v in values]}
+              for g, values in ACTION_CHOICES.items()]
+    known = {v for values in ACTION_CHOICES.values() for v in values}
+    for a in extra:
+        if a.text not in known:
+            known.add(a.text)
+            k = "act." + a.text.replace(":", ".")
+            groups[0]["items"].append([a.text, t(k) if k in STRINGS[current()] else t("act.key", key=a.arg.upper())])
+    return groups
+
+
 def category(a: Action | None, special: bool) -> str:
     """Grupo de color en el dibujo: navegación, juego o sistema."""
     if special or a is None:
         return "system"
+    if a.kind == "none":
+        return "none"
     if a.kind in ("snap", "jump", "layer"):
         return "nav"
     if a.kind == "key" and a.name in ("menu", "center_camera", "next_board", "prev_board"):
@@ -87,7 +113,7 @@ def open_path(path: Path) -> None:
         subprocess.Popen(["xdg-open", str(path)])
 
 
-class Api:
+class Api(ProfileApi):
     """Métodos que la interfaz llama con window.pywebview.api.<nombre>()."""
 
     def __init__(self, files: UserFiles, service: Service):
@@ -109,15 +135,25 @@ class Api:
             out = {}
             for b in BUTTONS:
                 if b in cfg.modifiers:
-                    out[b] = {"text": t("short.modifier"), "cat": "layer"}
+                    out[b] = {"text": t("short.modifier_tap" if cfg.sticky else "short.modifier"), "cat": "layer",
+                              "fixed": True}
                     continue
                 own = cfg.bindings.get(f"{layer}+{b}") if layer else None
                 a = own or cfg.bindings.get(b)
                 compact = t(f"zone.{a.arg}") if a and a.kind == "jump" else short_label(a)
-                out[b] = {"text": short_label(a), "compact": compact, "cat": category(a, False) if a else "none",
-                          "inherited": bool(layer) and own is None}
-            out["LSTICK"] = {"text": t("short.stick.left"), "cat": "nav", "inherited": bool(layer)}
-            out["RSTICK"] = {"text": t("short.stick.right"), "cat": "nav", "inherited": bool(layer)}
+                # Fuera del D-pad (mano derecha) hay que decir hacia dónde salta cada botón.
+                turned = a is not None and a.kind == "snap" and not b.startswith("DPAD")
+                out[b] = {"text": t(f"act.snap.{a.arg}") if turned else short_label(a), "compact": compact,
+                          "cat": category(a, False) if a else "none",
+                          "value": a.text if a else "none", "inherited": bool(layer) and own is None}
+            move = {"text": t("short.stick.left"), "cat": "nav", "inherited": bool(layer), "fixed": True}
+            fine = {"text": t("short.stick.right"), "cat": "nav", "inherited": bool(layer), "fixed": True}
+            if cfg.one_hand == "off":
+                out["LSTICK"], out["RSTICK"] = move, fine
+            else:                                  # un solo stick: con el modificador mantenido va lento
+                off = {"text": "—", "cat": "none", "inherited": bool(layer), "fixed": True}
+                main = {**fine, "inherited": False} if layer else move
+                out["LSTICK"], out["RSTICK"] = (main, off) if cfg.one_hand == "left" else (off, main)
             return out
 
         c = cfg.cursor
@@ -128,7 +164,15 @@ class Api:
                 "speed": c.max_speed, "curve": c.curve, "deadzone": c.deadzone,
                 "rumble": cfg.rumble, "focus": cfg.only_when_focused, "mouse_mode": c.mode, "theme": cfg.theme,
                 "tray": cfg.close_to_tray, "drag": cfg.drag_toggle, "updates": cfg.check_updates,
+                "one_hand": cfg.one_hand, "sticky": cfg.sticky_layer, "controller": cfg.controller,
             },
+            "notice": not cfg.notice_seen,
+            "sticky": cfg.sticky,
+            "cal_buttons": onehand.calibration_buttons(cfg.one_hand),
+            "layer_buttons": {"exit": onehand.layer_exit(cfg.one_hand),
+                              **{name: b for b, name in onehand.layer_shortcuts(cfg.one_hand)["menu"].items()}},
+            "actions": action_choices(cfg.bindings.values()),
+            "has_click": any(a.kind == "mouse" and a.arg == "left" for a in cfg.bindings.values()),
             "themes": list(config_mod.THEMES),
             "sliders": {k: {"min": v[2], "max": v[3], "step": v[4]} for k, v in SLIDERS.items()},
             "families": FAMILY_LABELS,
@@ -140,7 +184,9 @@ class Api:
         from .winapi import is_admin
         st = self._service.status
         p = st.pad
-        if st.mode == CALIBRATE:
+        if not st.running and st.error:
+            state = "stopped"
+        elif st.mode == CALIBRATE:
             state = "calibrating"
         elif st.mode == PADTEST:
             state = "testing"
@@ -159,7 +205,9 @@ class Api:
             "need_admin": st.input_blocked and not is_admin(),
             "error": st.error if not st.input_blocked else None,
             "cal": {"prompt": st.cal_prompt, "optional": st.cal_optional, "n": st.cal_progress[0],
-                    "total": st.cal_progress[1], "last": st.cal_last},
+                    "total": st.cal_progress[1], "last": st.cal_last, "set": st.cal_set},
+            "aspect": st.aspect,
+            "pads": list(st.pads), "pad_current": st.pad_current, "latched": st.latched,
             "pad": None if p is None else {
                 "buttons": sorted(p.buttons), "left": list(p.left), "right": list(p.right), "lt": p.lt, "rt": p.rt},
             "overlay": self._overlay is not None and self._overlay.is_alive(),
@@ -168,10 +216,10 @@ class Api:
         }
 
     # ---------- acciones ----------
-    def calibrate(self) -> None:
-        """Empieza la calibración y abre la guía visual encima del juego (mouse o joystick)."""
+    def calibrate(self, which: str = "game") -> None:
+        """Empieza la calibración ("game", "menu" o "augments") con la guía visual encima del juego."""
         self.close_overlay()
-        self._service.send("calibrate")
+        self._service.send("calibrate" if which not in ("menu", "augments") else f"calibrate:{which}")
         from .overlay import Overlay
         from .winapi import screen_rect
         rect = self._service.status.game_rect or screen_rect()
@@ -196,14 +244,15 @@ class Api:
             return "waiting", lambda: _blank(rect)   # el servicio todavía está cambiando de modo
         self._cal_seen = True
         family = controller_family(st.pad_name)
-        version = (st.cal_key, st.cal_points, current(), family)
+        version = (st.cal_set, st.cal_key, st.cal_points, current(), family)
         L = FAMILY_LABELS[family]
-        texts = {"title": t("cal.title"), "optional": t("cal.optional"), "here": t("cal.here"),
-                 "help": t("cal.help_overlay", a=L["A"], b=L["B"], start=L["START"])}
+        ok, skip, cancel = (L[b] for b in onehand.calibration_buttons(self._service.cfg.one_hand))
+        texts = {"title": t(f"cal.title.{st.cal_set}"), "optional": t("cal.optional", b=skip), "here": t("cal.here"),
+                 "help": t("cal.help_overlay", a=ok, b=skip, start=cancel)}
         step = {"key": st.cal_key, "target": target_slot(st.cal_key, self._service.layout),
                 "points": list(st.cal_points), "n": st.cal_progress[0], "total": st.cal_progress[1],
                 "prompt": st.cal_prompt, "optional": st.cal_optional}
-        layout = self._service.layout.layer("game") or self._service.layout
+        layout = self._service.layout.layer(st.cal_set) or self._service.layout
         return version, lambda: render_calibration(layout, rect.width, rect.height, step, texts)
 
     def _cal_input(self, kind: str, x: int, y: int) -> None:
@@ -240,7 +289,9 @@ class Api:
             section, key = {"rumble": ("general", "rumble"), "focus": ("general", "only_when_focused"),
                             "mouse_mode": ("cursor", "mode"), "language": ("general", "language"),
                             "theme": ("general", "theme"), "tray": ("general", "close_to_tray"),
-                            "drag": ("general", "drag_toggle"), "updates": ("general", "check_updates")}[name]
+                            "drag": ("general", "drag_toggle"), "updates": ("general", "check_updates"),
+                            "one_hand": ("general", "one_hand"), "sticky": ("general", "sticky_layer"),
+                            "controller": ("general", "controller"), "notice_seen": ("general", "notice_seen")}[name]
         config_mod.update_file(self._files.config, section, key, value)
         if name == "language":
             set_language(value)
@@ -250,25 +301,43 @@ class Api:
 
     def _reload_now(self) -> None:
         """Recarga ya en este hilo (para que config() devuelva lo nuevo) y avisa al servicio."""
-        self._service.cfg, self._service.layout = self._service.load()
+        self._service.reload()
         set_language(self._service.cfg.language)
         self._service.send("reload")
 
+    def set_binding(self, combo: str, action: str) -> None:
+        """Cambia un botón ("A", "LB+X"...) en el modo actual (dos manos, izquierda o derecha)."""
+        config_mod.update_file(self._files.config, self._service.cfg.bindings_section, combo, action)
+        self._reload_now()
+        log.info("Botón %s = %s", combo, action)
+
+    def reset_bindings(self) -> None:
+        """Vuelve a los botones de fábrica del modo actual, sin tocar los demás ajustes."""
+        config_mod.reset_section(self._files.config, self._service.cfg.bindings_section, DEFAULTS / "config.toml")
+        self._reload_now()
+
     def restore_defaults(self) -> None:
         self._files.restore_defaults()
+        config_mod.update_file(self._files.config, "general", "notice_seen", True)    # no repetir el aviso
         self._reload_now()
 
     def detect_window(self) -> dict:
         """Lo llama la interfaz después de la cuenta regresiva: toma la ventana que está al frente."""
         from .winapi import foreground_window
+        from .window_match import IGNORED_PROCESSES
         info = foreground_window()
         if info is None or not info.process:
             return {"ok": False}
+        if info.process.lower() in IGNORED_PROCESSES:     # un navegador, Discord...: nunca es el juego
+            return {"ok": False, "ignored": info.process}
         procs = list(dict.fromkeys([*self._service.cfg.window_processes, info.process]))
         config_mod.update_file(self._files.config, "general", "window_processes", procs)
         log.info("Ventana del juego elegida: %s (%s)", info.process, info.title)
         self._reload_now()
         return {"ok": True, "process": info.process}
+
+    def restart_service(self) -> bool:
+        return self._service.restart()
 
     def restart_admin(self) -> bool:
         from .winapi import relaunch_as_admin
@@ -292,8 +361,9 @@ class Api:
         r = st.game_rect
         game = ("not found" if r is None else
                 f"{r.width}x{r.height} at ({r.left}, {r.top}), {'focused' if st.game_focused else 'background'}")
+        layout_file = self._service.layout_file
         try:
-            layout = self._files.layout.read_text(encoding="utf-8")
+            layout = layout_file.read_text(encoding="utf-8-sig")
         except OSError as e:
             layout = f"(couldn't read it: {e})"
         lines = [
@@ -303,14 +373,16 @@ class Api:
             f"Python: {platform.python_version()}",
             f"Admin: {'yes' if is_admin() else 'no'}",
             f"Controller: {st.pad_name or 'none'} ({controller_family(st.pad_name)})",
-            f"Game window: {game}",
+            f"Controllers: {', '.join(st.pads) or '-'} (setting: {cfg.controller})",
+            f"Game window: {game}, aspect {st.aspect or '-'}",
             f"Window processes: {', '.join(cfg.window_processes) or '-'}",
             f"State: mode={st.mode} paused={st.paused} input_blocked={st.input_blocked} error={st.error or '-'}",
             f"Mouse mode: {c.mode}",
             f"Settings: speed={c.max_speed:g} curve={c.curve:g} deadzone={c.deadzone:g} rumble={cfg.rumble} "
-            f"focus_only={cfg.only_when_focused} drag_toggle={cfg.drag_toggle} language={current()}",
+            f"focus_only={cfg.only_when_focused} drag_toggle={cfg.drag_toggle} one_hand={cfg.one_hand} "
+            f"sticky_layer={cfg.sticky_layer} language={current()}",
             "",
-            "layout.toml:",
+            f"{layout_file.name}:",
             "```toml",
             layout.strip(),
             "```",
@@ -322,9 +394,19 @@ class Api:
 
     def open_url(self, which: str) -> None:
         from .updates import DOWNLOAD_URL
-        url = {"repo": REPO_URL, "donate": DONATE_URL, "update": DOWNLOAD_URL}.get(which)
-        if url:
-            webbrowser.open(url)
+        url = {"repo": REPO_URL, "donate": DONATE_URL, "update": DOWNLOAD_URL, "faq": REPO_URL}.get(which)
+        if not url:
+            return
+        if sys.platform == "win32":
+            # HexPad corre como administrador: abrir el link a través del shell del usuario
+            # evita que el navegador herede esos permisos.
+            try:
+                windows = os.environ.get("SystemRoot", r"C:\Windows")      # ruta completa: que no abra otro explorer.exe
+                subprocess.Popen([os.path.join(windows, "explorer.exe"), url])
+                return
+            except OSError:
+                log.exception("No pude abrir el link con explorer.exe")
+        webbrowser.open(url)
 
     def quit(self) -> None:
         self._quitting = True
@@ -343,6 +425,8 @@ class Api:
                 self._tray.stop()
             return True
         self.close_overlay()
+        if self._service.status.mode != PLAY:      # prueba o calibración a medias: el joystick vuelve al juego
+            self._service.send(PLAY)
         self._window.hide()
         if not self._notified:
             self._notified = True
@@ -470,7 +554,52 @@ def _set_app_id() -> None:
             pass
 
 
-def run_app(files: UserFiles | None = None, service_factory=Service) -> int:
+def _self_test(api: Api, out: Path) -> None:
+    """Lo corre la prueba automática del instalador (tools/smoke_test.py) dentro de un Windows real.
+
+    Comprueba lo que los tests no pueden: que el .exe abra su ventana con WebView2, que la interfaz
+    hable con Python, que el servicio ande con el joystick y el backend de verdad, y que la
+    superposición se pueda crear. Escribe el resultado en `out` y cierra la app.
+    """
+    result: dict = {"version": __version__, "ok": False}
+
+    def wait(cond, seconds: float) -> bool:
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if cond():
+                return True
+            time.sleep(0.25)
+        return False
+
+    def js(code: str):
+        try:
+            return api._window.evaluate_js(code)
+        except Exception as e:  # noqa: BLE001 — la ventana todavía está cargando: se vuelve a preguntar
+            log.info("La interfaz todavía no contesta: %s", e)
+            return None
+    try:
+        result["interfaz"] = wait(lambda: js("window.hexpadReady === true") is True, 90)
+        result["estado"] = js("document.querySelector('#v-state').textContent")
+        result["servicio"] = wait(lambda: api._service.status.running, 15)
+        seq = api._service.status.seq
+        result["ciclo"] = wait(lambda: api._service.status.seq > seq + 5, 10)
+        api.toggle_overlay()
+        time.sleep(2)
+        result["superposición"] = api._overlay is not None and api._overlay.is_alive()
+        api.close_overlay()
+        result["guía"] = js("openGuide(); turnGuide(1); document.querySelectorAll('#guide-scene .gb path').length") == 28
+        result["error"] = api._service.status.error
+        result["ok"] = (all(result[k] for k in ("interfaz", "estado", "servicio", "ciclo", "superposición", "guía"))
+                        and not result["error"])
+    except Exception as e:  # noqa: BLE001 — cualquier falla tiene que quedar escrita en el resultado
+        log.exception("Falló la autocomprobación")
+        result["excepción"] = repr(e)
+    finally:
+        out.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+        api.quit()
+
+
+def run_app(files: UserFiles | None = None, service_factory=Service, self_test: Path | None = None) -> int:
     from .winapi import enable_dpi_awareness
     enable_dpi_awareness()
     _set_app_id()
@@ -507,10 +636,13 @@ def run_app(files: UserFiles | None = None, service_factory=Service) -> int:
         "HexPad", url=str(UI_DIR / "index.html"), js_api=api, width=width, height=height, min_size=min_size,
         background_color="#0B1220", text_select=False)
     api._window = window
-    api._start_tray()
+    if self_test is None:              # en el servidor de pruebas puede no haber barra de tareas
+        api._start_tray()
     window.events.closing += api._on_closing
     # WinForms (Windows) solo acepta .ico como ícono de ventana; GTK/Qt usan .png.
     icon = Path(__file__).resolve().parent / "assets" / ("icon.ico" if sys.platform == "win32" else "icon.png")
+    if self_test is not None:
+        threading.Thread(target=_self_test, args=(api, self_test), name="hexpad-self-test", daemon=True).start()
     try:
         webview.start(http_server=True, private_mode=True, icon=str(icon))
     finally:

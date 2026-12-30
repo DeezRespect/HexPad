@@ -82,9 +82,10 @@ def test_calibration_back_and_cancel(files):
 
 
 # ---------- servicio en segundo plano ----------
-def wait(pred, timeout=2.0):
-    end = time.time() + timeout
-    while time.time() < end:
+def wait(pred, timeout=20.0):
+    """Vuelve apenas se cumple. El límite es alto porque una máquina de CI cargada puede frenarse varios segundos."""
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
         if pred():
             return True
         time.sleep(0.01)
@@ -648,3 +649,176 @@ def test_window_fits_small_screens():
     assert h <= 696 - 24 and mh <= h
     (w, h), (mw, mh) = window_size(300)                            # absurdo: no baja de 420
     assert h == 420 and mh == 420
+
+
+# ---------- 1.2.1: revisión de código ----------
+def test_calibration_rejects_points_outside_the_game(files):
+    """A1: un punto en otro monitor (-74 %) no se guarda ni avanza el paso."""
+    from hexpad.calibrate import Calibration
+    with open(files.layout, "rb") as f:
+        cal = Calibration(load(files.config), FakeBackend(), tomllib.load(f))
+    assert cal.capture(-74.0, 50.0) == "outside" and cal.index == 0 and not cal.points
+    assert cal.capture(50.0, 120.0) == "outside"
+    assert cal.capture(10.0, 20.0) == "captured" and cal.index == 1
+
+
+def test_mouse_click_outside_the_game_during_calibration_keeps_the_service_alive(files):
+    pad, be = FakePad(), FakeBackend()
+    svc = Service(files, pad_factory=lambda *_: pad, backend_factory=lambda: be)
+    svc.start()
+    try:
+        assert wait(lambda: svc.status.running)
+        before = files.layout.read_text(encoding="utf-8")
+        svc.send("calibrate")
+        assert wait(lambda: svc.status.mode == CALIBRATE)
+        svc.send(("cal_click", -1400, 200))                     # otro monitor, a la izquierda
+        assert wait(lambda: svc.status.cal_last == "outside")
+        assert svc.status.cal_progress[0] == 1 and svc.status.running
+        assert files.layout.read_text(encoding="utf-8") == before
+    finally:
+        svc.stop()
+
+
+def test_failed_calibration_save_keeps_the_old_layout(files, monkeypatch):
+    """M3: si guardar falla, queda el layout anterior y el servicio sigue andando."""
+    import hexpad.calibrate as calmod
+    monkeypatch.setattr(calmod, "build_toml", lambda pts, old: "[board]\nrows = 5\n")   # algo inválido
+    pad, be = FakePad(), FakeBackend()
+    svc = Service(files, pad_factory=lambda *_: pad, backend_factory=lambda: be)
+    svc.start()
+    try:
+        assert wait(lambda: svc.status.running)
+        before = files.layout.read_text(encoding="utf-8")
+        svc.send("calibrate")
+        assert wait(lambda: svc.status.mode == CALIBRATE)
+        for i in range(len(STEPS)):
+            svc.send(("cal_click", 50 + i * 30, 100 + i * 20))
+        assert wait(lambda: svc.status.mode == PLAY and svc.status.cal_last == "failed")
+        assert svc.status.running and files.layout.read_text(encoding="utf-8") == before
+    finally:
+        svc.stop()
+
+
+def test_service_restarts_after_a_crash_and_stops_after_too_many(files):
+    """A3: un error inesperado no deja el joystick muerto; si se repite, queda detenido y se puede reiniciar."""
+    calls = {"n": 0}
+
+    def flaky_pad(*_):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("se desconectó raro")
+        return FakePad()
+    svc = Service(files, pad_factory=flaky_pad, backend_factory=FakeBackend)
+    svc.RESTART_DELAY = 0.01
+    svc.start()
+    try:
+        assert wait(lambda: svc.status.running and calls["n"] == 2)          # se recuperó solo
+    finally:
+        svc.stop()
+
+    def broken(*_):
+        raise RuntimeError("siempre falla")
+    svc = Service(files, pad_factory=broken, backend_factory=FakeBackend)
+    svc.RESTART_DELAY = 0.01
+    svc.start()
+    assert wait(lambda: not svc._thread.is_alive())                         # 3 caídas: queda detenido
+    assert not svc.status.running and svc.status.error
+    from hexpad.app import Api
+    api = Api(files, svc)
+    assert api.status()["state"] == "stopped"
+    svc._pad_factory = lambda *_: FakePad()
+    assert api.restart_service() is True
+    try:
+        assert wait(lambda: svc.status.running)
+        assert api.status()["state"] != "stopped"
+    finally:
+        svc.stop()
+
+
+# ---------- 1.2.1: segunda pasada ----------
+def test_broken_config_does_not_stop_the_service_when_saving_the_mouse_mode(files):
+    class NoSetCursor(FakeBackend):
+        def set_cursor(self, x, y):
+            raise OSError("bloqueado")
+    pad = FakePad()
+    svc = Service(files, pad_factory=lambda *_: pad, backend_factory=NoSetCursor)
+    svc.start()
+    try:
+        assert wait(lambda: svc.status.running)
+        broken = files.config.read_text(encoding="utf-8") + "\nroto = ["
+        files.config.write_text(broken, encoding="utf-8")
+        seq = svc.status.seq
+        pad.set(set(), (0.9, 0))
+        assert wait(lambda: svc.status.seq > seq + 40)
+        assert svc.status.running and svc.status.error is None
+        assert files.config.read_text(encoding="utf-8") == broken       # no se tocó
+    finally:
+        svc.stop()
+
+
+def test_extra_click_on_the_last_point_still_finishes_the_calibration(files):
+    class NoPad(FakePad):            # sin joystick el ciclo es de 100 ms: entran dos clics juntos
+        name = None
+
+        def poll(self):
+            return None
+    svc = Service(files, pad_factory=lambda *_: NoPad(), backend_factory=FakeBackend)
+    svc.start()
+    try:
+        assert wait(lambda: svc.status.running)
+        svc.send("calibrate")
+        assert wait(lambda: svc.status.mode == CALIBRATE)
+        for i in range(len(STEPS) + 1):
+            svc.send(("cal_click", 50 + i * 30, 100 + i * 20))
+        assert wait(lambda: svc.status.mode == PLAY and svc.status.cal_last == "done")
+    finally:
+        svc.stop()
+
+
+@pytest.mark.parametrize("paused", [True, False])
+def test_calibrating_keeps_the_pause_state(files, paused):
+    text = files.config.read_text(encoding="utf-8")
+    start = "false" if paused else "true"                # arranca al revés de como va a quedar
+    files.config.write_text(text.replace("start_paused = false", f"start_paused = {start}"), encoding="utf-8")
+    svc = Service(files, pad_factory=lambda *_: FakePad(), backend_factory=FakeBackend)
+    svc.start()
+    try:
+        assert wait(lambda: svc.status.running)
+        svc.send("pause")
+        assert wait(lambda: svc.status.paused is paused)
+        svc.send("calibrate")
+        assert wait(lambda: svc.status.mode == CALIBRATE)
+        for i in range(len(STEPS)):
+            svc.send(("cal_click", 50 + i * 30, 100 + i * 20))
+        assert wait(lambda: svc.status.cal_last == "done" and svc.status.mode == PLAY)
+        ticks_pass(svc)
+        assert svc.status.paused is paused
+    finally:
+        svc.stop()
+
+
+def test_layout_saved_with_bom_loads(files):
+    files.layout.write_text(files.layout.read_text(encoding="utf-8"), encoding="utf-8-sig")
+    assert Layout.load(files.layout).zone("bench")
+
+
+def test_commands_sent_while_stopped_do_not_run_after_restarting(files):
+    broken = {"v": True}
+
+    def pad(*_):
+        if broken["v"]:
+            raise RuntimeError("falla")
+        return FakePad()
+    svc = Service(files, pad_factory=pad, backend_factory=FakeBackend)
+    svc.RESTART_DELAY = 0.01
+    svc.start()
+    assert wait(lambda: not svc._thread.is_alive())
+    svc.send("calibrate")
+    broken["v"] = False
+    assert svc.restart()
+    try:
+        assert wait(lambda: svc.status.running)
+        ticks_pass(svc)
+        assert svc.status.mode == PLAY
+    finally:
+        svc.stop()

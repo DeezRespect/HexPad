@@ -9,6 +9,7 @@ from hexpad import paths, profiles
 from hexpad.app import ACTION_CHOICES, Api
 from hexpad.bindings import BUTTONS, Action
 from hexpad.config import ConfigError, load, set_value, update_file
+from hexpad.cursor import Rect
 from hexpad.gamepad_fake import FakePad
 from hexpad.layout import Layout
 from hexpad.paths import DEFAULTS, UserFiles
@@ -39,6 +40,12 @@ def make(tmp_path):
         api._window = Dialogs()
         return api, files, svc
     return _make
+
+
+@pytest.fixture(autouse=True)
+def screen(monkeypatch):
+    """Sin partida abierta se usa la pantalla de la PC, y la de GitHub en Windows es 4:3 (1024x768)."""
+    monkeypatch.setattr("hexpad.winapi.screen_rect", lambda: Rect(0, 0, 1920, 1080))
 
 
 @pytest.fixture(autouse=True)
@@ -355,5 +362,3 @@ def test_errors_are_config_errors_not_crashes(make):
     _, files, _ = make("a")
     with pytest.raises((ConfigError, ProfileError)):
         profiles.apply_config(files.config, profiles.Profile("x", config={"cursor": {"deadzone": 0.8, "outer_deadzone": 0.2}}))
-
-
